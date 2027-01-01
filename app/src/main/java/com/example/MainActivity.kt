@@ -53,9 +53,12 @@ import com.example.ui.viewmodel.AniGlassViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 
 data class NotificationTarget(
-    val malId: Int,
-    val title: String,
-    val imageUrl: String
+    val malId: Int = -1,
+    val videoId: String? = null,
+    val title: String = "",
+    val channelName: String = "",
+    val tag: String = "",
+    val imageUrl: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -91,6 +94,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun extractDeepLink(intent: Intent?) {
+        val videoId = intent?.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_VIDEO_ID)
+        if (!videoId.isNullOrBlank()) {
+            pendingDeepLink.value = NotificationTarget(
+                videoId = videoId,
+                title = intent.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_TITLE).orEmpty().ifBlank { "New Release" },
+                channelName = intent.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_CHANNEL).orEmpty().ifBlank { "DABBA TV" },
+                tag = intent.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_TAG).orEmpty().ifBlank { "Free" },
+                imageUrl = intent.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_IMAGE).orEmpty()
+            )
+            intent.removeExtra(EpisodeAlertWorker.EXTRA_OPEN_VIDEO_ID)
+            return
+        }
         val malId = intent?.getIntExtra(EpisodeAlertWorker.EXTRA_OPEN_MAL_ID, -1) ?: -1
         if (malId > 0) {
             val title = intent?.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_TITLE).orEmpty().ifBlank { "Anime #$malId" }
@@ -167,7 +182,9 @@ private fun DabbaTvApp(
     val downloadProgressMap by viewModel.downloadProgressMap.collectAsStateWithLifecycle()
     val usedStorageBytes by viewModel.usedStorageBytes.collectAsStateWithLifecycle()
     val alertsEnabled by viewModel.alertsEnabled.collectAsStateWithLifecycle()
-    val preferredProviders by viewModel.preferredProviders.collectAsStateWithLifecycle()
+    val lastEpisodeSyncMs by viewModel.lastEpisodeSyncMs.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedLanguage by viewModel.selectedLanguage.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AniTab.HOME) }
     var showCastSheet by remember { mutableStateOf(false) }
@@ -183,7 +200,17 @@ private fun DabbaTvApp(
 
     LaunchedEffect(deepLink) {
         if (deepLink != null) {
-            viewModel.openAnimeByMalId(deepLink.malId, deepLink.title, deepLink.imageUrl)
+            if (!deepLink.videoId.isNullOrBlank()) {
+                viewModel.playOfficialEpisodeById(
+                    videoId = deepLink.videoId,
+                    title = deepLink.title,
+                    channelName = deepLink.channelName,
+                    tag = deepLink.tag,
+                    thumbnailUrl = deepLink.imageUrl
+                )
+            } else if (deepLink.malId > 0) {
+                viewModel.openAnimeByMalId(deepLink.malId, deepLink.title, deepLink.imageUrl)
+            }
             onConsumeDeepLink()
         }
     }
@@ -223,15 +250,11 @@ private fun DabbaTvApp(
             watchlistEntry = watchlistList.firstOrNull { it.malId == anime.malId },
             downloads = downloadsList,
             downloadProgressMap = downloadProgressMap,
-            preferredProviderKeys = preferredProviders,
             officialEpisodes = catalog.officialEpisodes,
             onBack = { viewModel.clearSelectedAnime() },
             onPlayEpisode = { ep -> viewModel.startPlayback(anime, ep) },
             onPlayOfficialEpisode = { ytEp -> viewModel.playOfficialEpisodeInApp(ytEp) },
             onPlayTrailerInApp = { viewModel.playTrailerInApp(anime) },
-            onExternalWatch = { ep, sourceLabel ->
-                viewModel.recordExternalWatch(anime, ep, sourceLabel)
-            },
             onDownloadEpisode = { ep -> viewModel.downloadEpisodeOffline(anime, ep) },
             onSetWatchStatus = { st -> viewModel.saveToWatchlist(anime, st) },
             onOpenCast = { showCastSheet = true }
@@ -244,22 +267,22 @@ private fun DabbaTvApp(
                         catalog = catalog,
                         history = historyList,
                         watchlistMalIds = watchlistMalIds,
+                        selectedCategory = selectedCategory,
+                        selectedLanguage = selectedLanguage,
+                        onSelectCategory = { viewModel.selectCategory(it) },
+                        onSelectLanguage = { viewModel.selectLanguage(it) },
                         onAnimeClick = { viewModel.selectAnime(it) },
                         onHistoryClick = { hist ->
                             val ytTag = hist.genres.firstOrNull { it.startsWith("YT_VIDEO:") }
                             if (ytTag != null) {
                                 val vid = ytTag.removePrefix("YT_VIDEO:")
                                 val channel = hist.genres.getOrNull(1) ?: "Official Free"
-                                viewModel.playOfficialEpisodeInApp(
-                                    com.example.data.remote.OfficialYouTubeEpisode(
-                                        videoId = vid,
-                                        title = hist.title,
-                                        channelName = channel,
-                                        publishedIso = "",
-                                        thumbnailUrl = hist.imageUrl,
-                                        tag = "Free EP",
-                                        isFullEpisode = true
-                                    )
+                                viewModel.playOfficialEpisodeById(
+                                    videoId = vid,
+                                    title = hist.title,
+                                    channelName = channel,
+                                    tag = "Free",
+                                    thumbnailUrl = hist.imageUrl
                                 )
                             } else {
                                 viewModel.openAnimeByMalId(hist.malId, hist.title, hist.imageUrl)
@@ -280,25 +303,6 @@ private fun DabbaTvApp(
                         onSaveHero = { hero, status -> viewModel.saveToWatchlist(hero, status) },
                         onOpenCast = { showCastSheet = true },
                         onOpenAi = { currentTab = AniTab.AI },
-                        onOpenOpenStreams = {
-                            val openShowcase = AnimeItem(
-                                malId = 999901,
-                                title = "Open-License Showcase",
-                                imageUrl = catalog.topMovies.firstOrNull()?.imageUrl.orEmpty(),
-                                synopsis = "Open-license & public-domain HD animation demos ready for built-in Media3 ExoPlayer and offline Vault playback.",
-                                type = "Open",
-                                episodes = SAMPLE_ANIME_STREAMS.size,
-                                score = null,
-                                year = 2025,
-                                status = "Available",
-                                rating = "Open",
-                                genres = listOf("Open-License", "Public Domain")
-                            )
-                            viewModel.startPlayback(
-                                openShowcase,
-                                EpisodeItem(1, "Open-License HD Stream 1")
-                            )
-                        },
                         onRefresh = { viewModel.loadCatalog(forceRefresh = true) }
                     )
 
@@ -307,9 +311,15 @@ private fun DabbaTvApp(
                         typeFilter = searchTypeFilter,
                         resultsState = searchResults,
                         fallbackCatalog = (catalog.topSeries + catalog.topMovies).distinctBy { it.malId },
+                        officialEpisodes = catalog.officialEpisodes,
+                        selectedCategory = selectedCategory,
+                        selectedLanguage = selectedLanguage,
+                        onSelectCategory = { viewModel.selectCategory(it) },
+                        onSelectLanguage = { viewModel.selectLanguage(it) },
                         onQueryChange = { viewModel.updateSearchQuery(it) },
                         onTypeFilterChange = { viewModel.updateSearchTypeFilter(it) },
                         onSubmitSearch = { viewModel.submitSearchNow(it) },
+                        onPlayOfficialEpisode = { ytEp -> viewModel.playOfficialEpisodeInApp(ytEp) },
                         onAnimeClick = { viewModel.selectAnime(it) }
                     )
 
@@ -318,9 +328,9 @@ private fun DabbaTvApp(
                         isLoading = aiLoading,
                         errorMessage = aiError,
                         onSendPrompt = { viewModel.sendAiPrompt(it) },
-                        onFindAnimeTitle = { viewModel.openAnimeByTitle(it) },
+                        onFindAnimeTitle = { viewModel.playAnyTitleInApp(it) },
                         onSearchLiveCatalog = {
-                            val q = viewModel.getLastAiQuery().ifBlank { "action" }
+                            val q = viewModel.getLastAiQuery().ifBlank { "anime" }
                             viewModel.clearAiError()
                             currentTab = AniTab.SEARCH
                             viewModel.submitSearchNow(q)
@@ -347,12 +357,12 @@ private fun DabbaTvApp(
                         watchlistCount = watchlistList.size,
                         historyCount = historyList.size,
                         downloadCount = downloadsList.size,
+                        inAppLibraryCount = catalog.officialEpisodes.size,
+                        lastSyncMs = lastEpisodeSyncMs,
                         isDarkMode = isDarkMode,
                         alertsEnabled = alertsEnabled,
-                        preferredProviderKeys = preferredProviders,
                         onToggleDarkMode = { viewModel.setDarkMode(it) },
                         onToggleAlerts = { viewModel.setAlertsEnabled(it) },
-                        onTogglePreferredProvider = { viewModel.togglePreferredProvider(it) },
                         onCheckEpisodesNow = { viewModel.checkNewEpisodesNow() },
                         onSaveProfile = { name, bio, genres, quality, autoSync ->
                             viewModel.updateProfile(name, bio, genres, quality, autoSync)

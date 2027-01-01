@@ -25,10 +25,9 @@ import androidx.work.workDataOf
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.UserPreferences
-import com.example.data.model.RecentEpisodeItem
 import com.example.data.remote.AniListClient
-import com.example.data.repository.LocalDataRepository
-import kotlinx.coroutines.flow.first
+import com.example.data.remote.OfficialYouTubeEpisode
+import com.example.data.remote.OfficialYouTubeFeed
 import java.util.concurrent.TimeUnit
 
 class EpisodeAlertWorker(
@@ -44,64 +43,67 @@ class EpisodeAlertWorker(
         }
 
         return try {
-            val bundle = AniListClient.fetchHomeBundle()
-            val recent = bundle.recentEpisodes
+            // 1. Refresh all 19 official free Anime & Movie channels into local device cache
+            val beforeIds = OfficialYouTubeFeed.loadCachedEpisodes(applicationContext)
+                .map { "yt_${it.videoId}" }
+                .toSet()
+            val refreshedFeed = OfficialYouTubeFeed.fetchLatestOfficialEpisodes(applicationContext)
+
+            // 2. Also refresh AniList airing schedule for episode tracking
+            runCatching { AniListClient.fetchHomeBundle() }
+
             prefs.setLastEpisodeSyncMs(System.currentTimeMillis())
 
-            if (recent.isEmpty()) {
+            if (refreshedFeed.isEmpty()) {
                 return Result.success()
             }
 
-            val localRepo = LocalDataRepository(applicationContext)
-            val watchlistIds = localRepo.observeWatchlist().first().map { it.malId }.toSet()
             val alreadyNotified = prefs.getNotifiedEpisodeIdsNow()
+            val playable = refreshedFeed.filter { it.isFullEpisode }
+                .ifEmpty { refreshedFeed }
 
-            val candidates = recent.filter { ep ->
-                val uniqueId = episodeKey(ep)
-                isManualCheck || uniqueId !in alreadyNotified
+            val newItems = playable.filter { ep ->
+                val key = "yt_${ep.videoId}"
+                (isManualCheck || (key !in beforeIds && key !in alreadyNotified))
             }
 
-            val watchlistMatches = candidates.filter { it.anime.malId in watchlistIds }
             val toNotify = when {
-                watchlistMatches.isNotEmpty() -> watchlistMatches.take(2)
-                isManualCheck -> candidates.take(2)
-                else -> candidates.take(1)
+                newItems.isNotEmpty() -> newItems.take(2)
+                isManualCheck -> playable.take(1)
+                else -> emptyList()
             }
 
             if (toNotify.isNotEmpty()) {
                 ensureNotificationChannel(applicationContext)
                 if (hasNotificationPermission(applicationContext)) {
                     toNotify.forEachIndexed { idx, ep ->
-                        postEpisodeNotification(
+                        postInAppMediaNotification(
                             context = applicationContext,
                             ep = ep,
-                            isWatchlistMatch = ep.anime.malId in watchlistIds,
-                            notificationId = NOTIFICATION_BASE_ID + idx + (ep.anime.malId % 500)
+                            notificationId = NOTIFICATION_BASE_ID + idx + (kotlin.math.abs(ep.videoId.hashCode()) % 500)
                         )
                     }
-                    prefs.addNotifiedEpisodeIds(toNotify.map(::episodeKey))
+                    prefs.addNotifiedEpisodeIds(toNotify.map { "yt_${it.videoId}" })
                 } else {
                     Log.d(TAG, "POST_NOTIFICATIONS not granted; skipped notification post.")
                 }
             }
 
-            Result.success(workDataOf(KEY_FOUND_COUNT to recent.size))
+            Result.success(workDataOf(KEY_FOUND_COUNT to refreshedFeed.size))
         } catch (e: Exception) {
-            Log.w(TAG, "Episode alert check failed", e)
+            Log.w(TAG, "Auto-update sync failed", e)
             if (runAttemptCount < 2) Result.retry() else Result.failure()
         }
     }
-
-    private fun episodeKey(ep: RecentEpisodeItem): String = "${ep.anime.malId}_ep${ep.episode}"
 
     private fun ensureNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "New Anime Episodes",
+                "New Free Anime & Movies",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerts when newly aired episodes arrive for your watchlist and trending anime."
+                description = "Alerts when new free anime episodes or movies are added to DABBA TV."
             }
             val manager = context.getSystemService(NotificationManager::class.java)
             manager?.createNotificationChannel(channel)
@@ -119,17 +121,18 @@ class EpisodeAlertWorker(
         }
     }
 
-    private fun postEpisodeNotification(
+    private fun postInAppMediaNotification(
         context: Context,
-        ep: RecentEpisodeItem,
-        isWatchlistMatch: Boolean,
+        ep: OfficialYouTubeEpisode,
         notificationId: Int
     ) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_OPEN_MAL_ID, ep.anime.malId)
-            putExtra(EXTRA_OPEN_TITLE, ep.anime.bestTitle)
-            putExtra(EXTRA_OPEN_IMAGE, ep.anime.imageUrl)
+            putExtra(EXTRA_OPEN_VIDEO_ID, ep.videoId)
+            putExtra(EXTRA_OPEN_TITLE, ep.title)
+            putExtra(EXTRA_OPEN_CHANNEL, ep.channelName)
+            putExtra(EXTRA_OPEN_TAG, ep.tag)
+            putExtra(EXTRA_OPEN_IMAGE, ep.thumbnailUrl)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -138,20 +141,10 @@ class EpisodeAlertWorker(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val labelPrefix = if (isWatchlistMatch) "Watchlist Update" else "Just Aired"
-        val streamSite = ep.anime.streamingLinks.firstOrNull()?.site
-        val contentText = buildString {
-            append("$labelPrefix • Episode ${ep.episode}")
-            if (!streamSite.isNullOrBlank()) {
-                append(" • Watch on $streamSite")
-            } else {
-                append(" • Tap to open free official sources")
-            }
-        }
-
+        val contentText = "New ${ep.category.label} • ${ep.tag} • Tap to play inside DABBA TV"
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(ep.anime.bestTitle)
+            .setContentTitle(ep.title)
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -169,7 +162,10 @@ class EpisodeAlertWorker(
     companion object {
         const val CHANNEL_ID = "dabba_tv_new_episodes"
         const val EXTRA_OPEN_MAL_ID = "open_mal_id"
+        const val EXTRA_OPEN_VIDEO_ID = "open_video_id"
         const val EXTRA_OPEN_TITLE = "open_title"
+        const val EXTRA_OPEN_CHANNEL = "open_channel"
+        const val EXTRA_OPEN_TAG = "open_tag"
         const val EXTRA_OPEN_IMAGE = "open_image"
         private const val TAG = "EpisodeAlertWorker"
         private const val PERIODIC_WORK_NAME = "dabba_tv_episode_alert_periodic"

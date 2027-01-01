@@ -19,6 +19,8 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
+import com.example.data.remote.LanguageTag
+import com.example.data.remote.MediaCategory
 import com.example.data.remote.OfficialYouTubeEpisode
 import com.example.data.remote.OfficialYouTubeFeed
 import com.example.data.repository.AiDiscoveryRepository
@@ -144,6 +146,15 @@ class AniGlassViewModel(
     val preferredProviders: StateFlow<Set<String>> = preferences.preferredProviders
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserPreferences.DEFAULT_PROVIDERS)
 
+    val lastEpisodeSyncMs: StateFlow<Long> = preferences.lastEpisodeSyncMs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
+
+    private val _selectedCategory = MutableStateFlow(MediaCategory.ALL)
+    val selectedCategory: StateFlow<MediaCategory> = _selectedCategory.asStateFlow()
+
+    private val _selectedLanguage = MutableStateFlow(LanguageTag.ALL)
+    val selectedLanguage: StateFlow<LanguageTag> = _selectedLanguage.asStateFlow()
+
     private val _aiLoading = MutableStateFlow(false)
     val aiLoading: StateFlow<Boolean> = _aiLoading.asStateFlow()
 
@@ -167,9 +178,30 @@ class AniGlassViewModel(
     private var lastAiQueryText: String = ""
 
     init {
+        preloadCachedLibrary()
         loadCatalog()
         startAutoEpisodeSync()
         refreshStorageUsage()
+    }
+
+    private fun preloadCachedLibrary() {
+        viewModelScope.launch {
+            val cached = OfficialYouTubeFeed.loadCachedEpisodes(appContext)
+            if (cached.isNotEmpty() && _catalogState.value.officialEpisodes.isEmpty()) {
+                _catalogState.value = _catalogState.value.copy(
+                    officialEpisodes = cached,
+                    newEpisodeBanner = "Auto-Sync Ready: ${cached.size} free anime & movies in app"
+                )
+            }
+        }
+    }
+
+    fun selectCategory(category: MediaCategory) {
+        _selectedCategory.value = category
+    }
+
+    fun selectLanguage(language: LanguageTag) {
+        _selectedLanguage.value = language
     }
 
     private fun startAutoEpisodeSync() {
@@ -186,19 +218,24 @@ class AniGlassViewModel(
     fun loadCatalog(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _catalogState.value = _catalogState.value.copy(isLoading = true, errorMessage = null)
-            // Fetch live official free YouTube episodes concurrently (Muse Asia, Muse India, Ani-One Asia)
+            // Fetch all 19 official free Anime, Hollywood, Bollywood, Tollywood & Mollywood channels concurrently
             launch {
-                val officialFeed = OfficialYouTubeFeed.fetchLatestOfficialEpisodes()
+                val officialFeed = OfficialYouTubeFeed.fetchLatestOfficialEpisodes(appContext)
                 if (officialFeed.isNotEmpty()) {
                     _catalogState.value = _catalogState.value.copy(
-                        officialEpisodes = officialFeed
+                        officialEpisodes = officialFeed,
+                        newEpisodeBanner = "Auto-Sync Active: ${officialFeed.size} free anime & movies ready in app"
                     )
+                    preferences.setLastEpisodeSyncMs(System.currentTimeMillis())
                 }
             }
             catalogRepo.loadHomeBundle(forceRefresh)
                 .onSuccess { bundle ->
-                    val countLabel = if (bundle.recentEpisodes.isNotEmpty()) {
-                        "Auto-Sync Active: ${bundle.recentEpisodes.size} new eps + ${_catalogState.value.officialEpisodes.size} free in-app"
+                    val inAppCount = _catalogState.value.officialEpisodes.size
+                    val countLabel = if (inAppCount > 0) {
+                        "Auto-Sync Active: $inAppCount free anime & movies ready in app"
+                    } else if (bundle.recentEpisodes.isNotEmpty()) {
+                        "Auto-Sync Active: ${bundle.recentEpisodes.size} newly aired episodes synced"
                     } else {
                         "Auto-Sync Active: ${bundle.airingNow.size} airing series loaded"
                     }
@@ -419,6 +456,37 @@ class AniGlassViewModel(
         )
     }
 
+    fun playOfficialEpisodeById(
+        videoId: String,
+        title: String,
+        channelName: String,
+        tag: String,
+        thumbnailUrl: String
+    ) {
+        playOfficialEpisodeInApp(
+            OfficialYouTubeEpisode(
+                videoId = videoId,
+                title = title,
+                channelName = channelName,
+                publishedIso = "",
+                thumbnailUrl = thumbnailUrl,
+                tag = tag,
+                isFullEpisode = true
+            )
+        )
+    }
+
+    fun playAnyTitleInApp(title: String) {
+        val feed = _catalogState.value.officialEpisodes
+        val exactMatch = feed.firstOrNull { it.title.equals(title, ignoreCase = true) }
+            ?: OfficialYouTubeFeed.findMatchingEpisodes(title, feed, maxCount = 1).firstOrNull()
+        if (exactMatch != null) {
+            playOfficialEpisodeInApp(exactMatch)
+        } else {
+            openAnimeByTitle(title)
+        }
+    }
+
     fun closeYouTubePlayer() {
         _activeYouTubePlayer.value = null
     }
@@ -631,29 +699,34 @@ class AniGlassViewModel(
         geminiFailureReason: String?
     ) {
         val lower = rawQuery.lowercase()
-        val isLatestRequest = listOf("latest", "new", "airing", "today", "recent", "just aired", "episode")
-            .any { lower.contains(it) }
-        val typeFilter = when {
-            lower.contains("movie") || lower.contains("film") -> "movie"
-            lower.contains("series") || lower.contains("show") || lower.contains("tv") -> "tv"
-            else -> null
-        }
+        val feed = _catalogState.value.officialEpisodes
 
-        val platformHint = when {
-            lower.contains("muse") -> "Muse Asia"
-            lower.contains("ani-one") || lower.contains("anione") -> "Ani-One Asia"
-            lower.contains("retrocrush") || lower.contains("retro") -> "RetroCrush"
-            lower.contains("tubi") -> "Tubi"
-            lower.contains("crunchyroll") -> "Crunchyroll"
-            else -> null
+        val requestedCategory = when {
+            lower.contains("hollywood") || lower.contains("english movie") -> MediaCategory.HOLLYWOOD
+            lower.contains("bollywood") -> MediaCategory.BOLLYWOOD
+            lower.contains("tollywood") || lower.contains("telugu movie") -> MediaCategory.TOLLYWOOD
+            lower.contains("mollywood") || lower.contains("malayalam") -> MediaCategory.MOLLYWOOD
+            lower.contains("anime movie") -> MediaCategory.ANIME_MOVIE
+            lower.contains("anime") || lower.contains("episode") -> MediaCategory.ANIME
+            else -> MediaCategory.ALL
+        }
+        val requestedLanguage = when {
+            lower.contains("hindi") -> LanguageTag.HINDI
+            lower.contains("telugu") -> LanguageTag.TELUGU
+            lower.contains("tamil") -> LanguageTag.TAMIL
+            lower.contains("malayalam") -> LanguageTag.MALAYALAM
+            lower.contains("en dub") || lower.contains("english dub") -> LanguageTag.EN_DUB
+            lower.contains("en sub") || lower.contains("english sub") || lower.contains("sub") -> LanguageTag.EN_SUB
+            lower.contains("marathon") -> LanguageTag.MARATHON
+            else -> LanguageTag.ALL
         }
 
         val stopWords = setOf(
             "find", "me", "show", "free", "anime", "series", "movies", "movie", "on", "in",
             "watch", "best", "top", "good", "recommend", "based", "my", "history", "with",
-            "great", "like", "latest", "new", "aired", "episodes", "episode", "today",
-            "muse", "asia", "ani", "one", "anione", "tubi", "retrocrush", "crunchyroll",
-            "youtube", "streaming", "streams", "catalog", "platform", "platforms", "the", "a", "for", "and", "to", "of"
+            "latest", "new", "aired", "episodes", "episode", "today", "play", "app",
+            "hollywood", "bollywood", "tollywood", "mollywood", "hindi", "telugu", "tamil",
+            "malayalam", "english", "sub", "dub", "the", "a", "for", "and", "to", "of", "all"
         )
         val cleanedKeywords = lower
             .replace(Regex("[^a-z0-9\\s-]"), " ")
@@ -662,95 +735,81 @@ class AniGlassViewModel(
             .take(3)
             .joinToString(" ")
 
-        val fallbackItemsResult: Result<List<AnimeItem>> = when {
-            isLatestRequest && cleanedKeywords.isBlank() -> {
-                catalogRepo.loadHomeBundle(forceRefresh = true).map { bundle ->
-                    (bundle.recentEpisodes.map { it.anime } + bundle.airingNow)
-                        .distinctBy { it.malId }
-                        .take(6)
-                }
+        // 1. Search playable in-app free library FIRST (instant, zero external links!)
+        val directInAppMatches = OfficialYouTubeFeed.filterLibrary(
+            feed = feed,
+            query = cleanedKeywords,
+            category = requestedCategory,
+            language = requestedLanguage
+        ).take(8)
+
+        if (directInAppMatches.isNotEmpty()) {
+            val recs = directInAppMatches.map { ep ->
+                AiDiscoveryItem(
+                    title = ep.title,
+                    mediaType = ep.category.label,
+                    year = 0,
+                    genres = listOf(ep.tag, ep.channelName),
+                    whyMatch = "Ready to play free inside DABBA TV • ${ep.channelName} (${ep.category.label}).",
+                    streamingInfo = "PLAYS IN APP • ${ep.tag}",
+                    ratingEstimate = "Free"
+                )
             }
-            cleanedKeywords.isBlank() -> {
-                val bundle = catalogRepo.loadHomeBundle(forceRefresh = false).getOrNull()
-                if (bundle != null) {
-                    val pool = when (typeFilter) {
-                        "movie" -> bundle.topMovies
-                        "tv" -> bundle.airingNow + bundle.topSeries
-                        else -> bundle.airingNow + bundle.topSeries + bundle.topMovies
-                    }.distinctBy { it.malId }.take(6)
-                    Result.success(pool)
-                } else {
-                    catalogRepo.search("action", typeFilter)
-                }
+            _aiMessages.value = _aiMessages.value + AiChatMessage(
+                id = UUID.randomUUID().toString(),
+                isUser = false,
+                text = "Found ${recs.size} free ${if (requestedCategory != MediaCategory.ALL) requestedCategory.label else "anime & movie"} titles ready to play right inside DABBA TV.",
+                recommendations = recs,
+                sourceLabel = "In-App Library",
+                isFallback = true
+            )
+            return
+        }
+
+        // 2. Fallback to live AniList/Jikan anime metadata search
+        val fallbackItemsResult: Result<List<AnimeItem>> = if (cleanedKeywords.isBlank()) {
+            val bundle = catalogRepo.loadHomeBundle(forceRefresh = false).getOrNull()
+            if (bundle != null) {
+                Result.success((bundle.recentEpisodes.map { it.anime } + bundle.airingNow).distinctBy { it.malId }.take(6))
+            } else {
+                catalogRepo.search("action", null)
             }
-            else -> catalogRepo.search(cleanedKeywords, typeFilter)
+        } else {
+            catalogRepo.search(cleanedKeywords, null)
         }
 
         fallbackItemsResult.onSuccess { items ->
-            val topItems = items.take(6)
-            val providerSummary = FreeProvider.externalCatalogProviders
-                .filter { preferredProviderKeys.contains(it.key) }
-                .ifEmpty { FreeProvider.externalCatalogProviders }
-                .joinToString(" • ") { it.shortLabel }
-
-            val recommendations = topItems.map { anime ->
-                val directSites = anime.streamingLinks.map { it.site }.distinct().take(3)
-                val streamLine = buildString {
-                    if (directSites.isNotEmpty()) {
-                        append("Official: ${directSites.joinToString(", ")}")
-                    } else if (platformHint != null) {
-                        append("Search free on $platformHint + $providerSummary")
-                    } else {
-                        append("Free search: $providerSummary")
-                    }
-                }
+            val recs = items.take(6).map { anime ->
                 val matchReason = anime.synopsis
                     .takeIf { it.isNotBlank() && !it.startsWith("Loading", ignoreCase = true) }
                     ?.take(140)
                     ?.let { if (it.length >= 140) "$it..." else it }
-                    ?: "Matched live catalog query${if (platformHint != null) " for $platformHint" else ""}."
-
+                    ?: "Matched live anime catalog."
                 AiDiscoveryItem(
                     title = anime.bestTitle,
                     mediaType = anime.type,
                     year = anime.year ?: 0,
                     genres = anime.genres.take(3),
                     whyMatch = matchReason,
-                    streamingInfo = streamLine,
+                    streamingInfo = "Open detail for in-app trailer & free samples",
                     ratingEstimate = anime.displayScore
                 )
             }
-
-            val reasonNote = if (!geminiFailureReason.isNullOrBlank() &&
-                geminiFailureReason.contains("Firebase", ignoreCase = true)
-            ) {
-                "Cloud Gemini AI isn't active on this build"
+            val note = if (recs.isNotEmpty()) {
+                "Showing live anime matches for \"$rawQuery\". Tap any card to open details and play trailers or samples inside DABBA TV."
             } else {
-                "Cloud Gemini AI is temporarily unavailable"
+                "No matches found for \"$rawQuery\". Try Hindi, Telugu, Tamil, Malayalam, Hollywood, Bollywood, Tollywood, Mollywood, or an anime title."
             }
-
-            val summaryText = if (recommendations.isNotEmpty()) {
-                val scope = when {
-                    isLatestRequest && cleanedKeywords.isBlank() -> "newly aired & trending anime"
-                    cleanedKeywords.isNotBlank() -> "\"$cleanedKeywords\""
-                    typeFilter == "movie" -> "top anime movies"
-                    else -> "popular anime right now"
-                }
-                "$reasonNote — switched automatically to Live Catalog Discovery for $scope. Tap any card to view details or launch free official sources directly."
-            } else {
-                "$reasonNote and no live catalog titles matched \"$rawQuery\". Try a shorter title, genre, or quick prompt above."
-            }
-
             _aiMessages.value = _aiMessages.value + AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = summaryText,
-                recommendations = recommendations,
+                text = note,
+                recommendations = recs,
                 sourceLabel = "Live Catalog",
                 isFallback = true
             )
         }.onFailure { netErr ->
-            _aiError.value = "Both Gemini AI and Live Catalog are unreachable right now (${netErr.localizedMessage ?: "check internet"})."
+            _aiError.value = "Unable to search right now (${netErr.localizedMessage ?: "check internet"})."
         }
     }
 

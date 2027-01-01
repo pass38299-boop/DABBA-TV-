@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
@@ -34,6 +33,8 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,19 +49,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
-import com.example.data.model.FreeProvider
-import com.example.data.model.FreeSourceResolver
 import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
+import com.example.data.remote.LanguageTag
+import com.example.data.remote.MediaCategory
 import com.example.data.remote.OfficialYouTubeEpisode
+import com.example.data.remote.OfficialYouTubeFeed
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
@@ -75,6 +76,10 @@ fun HomeScreen(
     catalog: CatalogState,
     history: List<WatchHistoryEntry>,
     watchlistMalIds: Set<Int>,
+    selectedCategory: MediaCategory,
+    selectedLanguage: LanguageTag,
+    onSelectCategory: (MediaCategory) -> Unit,
+    onSelectLanguage: (LanguageTag) -> Unit,
     onAnimeClick: (AnimeItem) -> Unit,
     onHistoryClick: (WatchHistoryEntry) -> Unit,
     onPlayOfficialEpisode: (OfficialYouTubeEpisode) -> Unit,
@@ -82,12 +87,51 @@ fun HomeScreen(
     onSaveHero: (AnimeItem, WatchStatus) -> Unit,
     onOpenCast: () -> Unit,
     onOpenAi: () -> Unit,
-    onOpenOpenStreams: () -> Unit,
     onRefresh: () -> Unit
 ) {
-    val context = LocalContext.current
     val prioritizedRecent = remember(catalog.recentEpisodes, watchlistMalIds) {
         catalog.recentEpisodes.sortedByDescending { it.anime.malId in watchlistMalIds }
+    }
+    val filteredInApp = remember(catalog.officialEpisodes, selectedCategory, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            category = selectedCategory,
+            language = selectedLanguage
+        )
+    }
+    val animeInApp = remember(catalog.officialEpisodes, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            language = selectedLanguage
+        ).filter { it.category == MediaCategory.ANIME || it.category == MediaCategory.ANIME_MOVIE }
+    }
+    val hollywoodMovies = remember(catalog.officialEpisodes, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            category = MediaCategory.HOLLYWOOD,
+            language = selectedLanguage
+        )
+    }
+    val bollywoodMovies = remember(catalog.officialEpisodes, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            category = MediaCategory.BOLLYWOOD,
+            language = selectedLanguage
+        )
+    }
+    val tollywoodMovies = remember(catalog.officialEpisodes, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            category = MediaCategory.TOLLYWOOD,
+            language = selectedLanguage
+        )
+    }
+    val mollywoodMovies = remember(catalog.officialEpisodes, selectedLanguage) {
+        OfficialYouTubeFeed.filterLibrary(
+            feed = catalog.officialEpisodes,
+            category = MediaCategory.MOLLYWOOD,
+            language = selectedLanguage
+        )
     }
 
     LazyColumn(
@@ -274,67 +318,190 @@ fun HomeScreen(
                 }
             }
 
-            // Watch Free Inside App — Live official episodes from Muse Asia, Muse India & Ani-One Asia
-            if (catalog.officialEpisodes.isNotEmpty()) {
-                item {
-                    SectionHeader(
-                        title = "Watch Free Inside App",
-                        subtitle = "Plays live • Muse & Ani-One"
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(catalog.officialEpisodes, key = { "yt_${it.videoId}" }) { ep ->
-                            OfficialEpisodeCard(
-                                episode = ep,
-                                onClick = { onPlayOfficialEpisode(ep) }
-                            )
-                        }
+            // Category Filter Chips (Anime, Anime Movies, Hollywood, Bollywood, Tollywood, Mollywood)
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(MediaCategory.entries, key = { "cat_${it.key}" }) { category ->
+                        FilterChip(
+                            selected = selectedCategory == category,
+                            onClick = { onSelectCategory(category) },
+                            label = { Text(category.label) },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ElectricCyan,
+                                selectedLabelColor = ObsidianVoid
+                            ),
+                            modifier = Modifier.testTag("home_category_${category.key.lowercase()}")
+                        )
                     }
                 }
             }
 
-            // Free Official Platforms Quick Launch
+            // Sub / Dub Language Filter Chips
             item {
-                SectionHeader(title = "Free Official Platforms", subtitle = "Direct legal streams")
-                Spacer(modifier = Modifier.height(10.dp))
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(FreeProvider.entries, key = { "prov_${it.key}" }) { provider ->
-                        LiquidGlassCard(
+                    items(LanguageTag.entries, key = { "lang_${it.key}" }) { lang ->
+                        FilterChip(
+                            selected = selectedLanguage == lang,
+                            onClick = { onSelectLanguage(lang) },
+                            label = { Text(lang.label) },
                             shape = CircleShape,
-                            onClick = {
-                                if (provider == FreeProvider.OPEN_LICENSE) {
-                                    onOpenOpenStreams()
-                                } else {
-                                    FreeSourceResolver.openExternalSource(context, provider.homeUrl)
-                                }
-                            },
-                            modifier = Modifier.testTag("home_provider_${provider.key.lowercase()}")
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AuroraViolet,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("home_lang_${lang.key.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            if (selectedCategory != MediaCategory.ALL) {
+                // Dedicated Filtered In-App Feed
+                item {
+                    SectionHeader(
+                        title = "${selectedCategory.label} • Play In App",
+                        subtitle = "${filteredInApp.size} free titles"
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (filteredInApp.isEmpty()) {
+                        LiquidGlassCard(
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp)
+                                .fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (provider == FreeProvider.OPEN_LICENSE) {
-                                        Icons.Rounded.PlayArrow
-                                    } else {
-                                        Icons.Rounded.OpenInNew
-                                    },
-                                    contentDescription = "Open ${provider.label}",
-                                    tint = if (provider == FreeProvider.OPEN_LICENSE) NeonEmerald else ElectricCyan,
-                                    modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "No ${selectedCategory.label} videos matched ${selectedLanguage.label}. Tap All Languages to see everything ready to play.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(filteredInApp, key = { "filt_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = provider.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Free Anime Episodes (Sub & Dub — Plays Inside App)
+                if (animeInApp.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Free Anime • Plays In App",
+                            subtitle = "${animeInApp.size} sub & dub videos"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(animeInApp, key = { "yt_an_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Hollywood Free Full Movies
+                if (hollywoodMovies.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Hollywood Free Movies",
+                            subtitle = "${hollywoodMovies.size} full films in app"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(hollywoodMovies, key = { "yt_hw_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bollywood Free Full Movies
+                if (bollywoodMovies.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Bollywood Free Movies",
+                            subtitle = "${bollywoodMovies.size} Hindi films in app"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(bollywoodMovies, key = { "yt_bw_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Tollywood Free Full Movies (Telugu)
+                if (tollywoodMovies.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Tollywood Free Movies",
+                            subtitle = "${tollywoodMovies.size} Telugu films in app"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(tollywoodMovies, key = { "yt_tw_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Mollywood Free Full Movies (Malayalam)
+                if (mollywoodMovies.isNotEmpty()) {
+                    item {
+                        SectionHeader(
+                            title = "Mollywood Free Movies",
+                            subtitle = "${mollywoodMovies.size} Malayalam films in app"
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(mollywoodMovies, key = { "yt_mw_${it.videoId}" }) { ep ->
+                                OfficialEpisodeCard(
+                                    episode = ep,
+                                    onClick = { onPlayOfficialEpisode(ep) }
                                 )
                             }
                         }
@@ -768,12 +935,13 @@ private fun RecentEpisodeCard(
 }
 
 @Composable
-private fun OfficialEpisodeCard(
+fun OfficialEpisodeCard(
     episode: OfficialYouTubeEpisode,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     LiquidGlassCard(
-        modifier = Modifier
+        modifier = modifier
             .width(248.dp)
             .testTag("official_episode_${episode.videoId}"),
         onClick = onClick,

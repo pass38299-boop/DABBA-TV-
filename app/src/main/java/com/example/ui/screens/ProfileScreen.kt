@@ -85,12 +85,12 @@ fun ProfileScreen(
     watchlistCount: Int,
     historyCount: Int,
     downloadCount: Int,
+    inAppLibraryCount: Int,
+    lastSyncMs: Long,
     isDarkMode: Boolean,
     alertsEnabled: Boolean,
-    preferredProviderKeys: Set<String>,
     onToggleDarkMode: (Boolean) -> Unit,
     onToggleAlerts: (Boolean) -> Unit,
-    onTogglePreferredProvider: (String) -> Unit,
     onCheckEpisodesNow: () -> Unit,
     onSaveProfile: (displayName: String, bio: String, genres: List<String>, quality: String, autoSync: Boolean) -> Unit
 ) {
@@ -298,26 +298,20 @@ fun ProfileScreen(
                     ) {
                         Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Check New Episodes Now")
+                        Text("Sync New Episodes & Movies Now")
                     }
 
-                    Text("Preferred Free Platforms", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FreeProvider.externalCatalogProviders.forEach { provider ->
-                            val isSel = provider.key in preferredProviderKeys
-                            FilterChip(
-                                selected = isSel,
-                                onClick = { onTogglePreferredProvider(provider.key) },
-                                label = { Text(provider.label) },
-                                shape = CircleShape,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = ElectricCyan,
-                                    selectedLabelColor = ObsidianVoid
-                                ),
-                                modifier = Modifier.testTag("profile_provider_${provider.key.lowercase()}")
-                            )
-                        }
+                    val syncLabel = if (lastSyncMs > 0L) {
+                        val minsAgo = ((System.currentTimeMillis() - lastSyncMs) / 60000L).coerceAtLeast(1L)
+                        if (minsAgo < 60L) "Last synced ${minsAgo}m ago" else "Last synced ${minsAgo / 60L}h ago"
+                    } else {
+                        "Auto-sync runs on launch & every 4h"
                     }
+                    Text(
+                        text = "$inAppLibraryCount free anime & movies cached in app • $syncLabel. Offline Vault uses scoped app storage automatically (no extra storage permission needed).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

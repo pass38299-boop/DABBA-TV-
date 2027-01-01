@@ -66,11 +66,12 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SolarAmber
 
 private val AI_QUICK_PROMPTS = listOf(
-    "Free action on Muse Asia",
-    "Latest aired episodes today",
-    "Sci-fi movies on Tubi",
-    "Classic anime on RetroCrush",
-    "Top shows on Crunchyroll"
+    "Free Hindi dub anime",
+    "Free Hollywood movies",
+    "Free Bollywood movies",
+    "Free Tollywood Telugu movies",
+    "Free Mollywood Malayalam movies",
+    "Latest English sub anime"
 )
 
 @Composable
@@ -400,22 +401,6 @@ private fun AiRecommendationCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                quickLinks.forEach { (provider, url) ->
-                    OutlinedButton(
-                        onClick = { FreeSourceResolver.openExternalSource(context, url) },
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
-                            contentDescription = "Open ${item.title} on ${provider.label}",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(provider.shortLabel)
-                    }
-                }
                 Button(
                     onClick = onFindAndPlay,
                     shape = CircleShape,
@@ -427,7 +412,7 @@ private fun AiRecommendationCard(
                 ) {
                     Icon(Icons.Rounded.PlayCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Find & Open", fontWeight = FontWeight.Bold)
+                    Text("Play In App", fontWeight = FontWeight.Bold)
                 }
             }
         }
