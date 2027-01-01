@@ -47,6 +47,7 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VideoPlayerScreen
+import com.example.ui.screens.YouTubePlayerScreen
 import com.example.ui.theme.AniGlassTheme
 import com.example.ui.viewmodel.AniGlassViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -158,6 +159,7 @@ private fun DabbaTvApp(
     val selectedEpisodes by viewModel.selectedEpisodes.collectAsStateWithLifecycle()
     val episodesLoading by viewModel.episodesLoading.collectAsStateWithLifecycle()
     val activePlayer by viewModel.activePlayer.collectAsStateWithLifecycle()
+    val activeYouTubePlayer by viewModel.activeYouTubePlayer.collectAsStateWithLifecycle()
     val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
     val aiLoading by viewModel.aiLoading.collectAsStateWithLifecycle()
     val aiError by viewModel.aiError.collectAsStateWithLifecycle()
@@ -200,8 +202,13 @@ private fun DabbaTvApp(
     val downloadsList = (downloadsState as? UiState.Success)?.data.orEmpty()
     val userProfile = (profileState as? UiState.Success)?.data
 
-    // Fullscreen Video Player takes priority when active
-    if (activePlayer != null) {
+    // Fullscreen Players take priority when active
+    if (activeYouTubePlayer != null) {
+        YouTubePlayerScreen(
+            target = activeYouTubePlayer!!,
+            onClose = { viewModel.closeYouTubePlayer() }
+        )
+    } else if (activePlayer != null) {
         VideoPlayerScreen(
             target = activePlayer!!,
             onClose = { pos, dur -> viewModel.closePlayer(pos, dur) },
@@ -217,8 +224,11 @@ private fun DabbaTvApp(
             downloads = downloadsList,
             downloadProgressMap = downloadProgressMap,
             preferredProviderKeys = preferredProviders,
+            officialEpisodes = catalog.officialEpisodes,
             onBack = { viewModel.clearSelectedAnime() },
             onPlayEpisode = { ep -> viewModel.startPlayback(anime, ep) },
+            onPlayOfficialEpisode = { ytEp -> viewModel.playOfficialEpisodeInApp(ytEp) },
+            onPlayTrailerInApp = { viewModel.playTrailerInApp(anime) },
             onExternalWatch = { ep, sourceLabel ->
                 viewModel.recordExternalWatch(anime, ep, sourceLabel)
             },
@@ -236,10 +246,36 @@ private fun DabbaTvApp(
                         watchlistMalIds = watchlistMalIds,
                         onAnimeClick = { viewModel.selectAnime(it) },
                         onHistoryClick = { hist ->
-                            viewModel.openAnimeByMalId(hist.malId, hist.title, hist.imageUrl)
+                            val ytTag = hist.genres.firstOrNull { it.startsWith("YT_VIDEO:") }
+                            if (ytTag != null) {
+                                val vid = ytTag.removePrefix("YT_VIDEO:")
+                                val channel = hist.genres.getOrNull(1) ?: "Official Free"
+                                viewModel.playOfficialEpisodeInApp(
+                                    com.example.data.remote.OfficialYouTubeEpisode(
+                                        videoId = vid,
+                                        title = hist.title,
+                                        channelName = channel,
+                                        publishedIso = "",
+                                        thumbnailUrl = hist.imageUrl,
+                                        tag = "Free EP",
+                                        isFullEpisode = true
+                                    )
+                                )
+                            } else {
+                                viewModel.openAnimeByMalId(hist.malId, hist.title, hist.imageUrl)
+                            }
                         },
+                        onPlayOfficialEpisode = { ytEp -> viewModel.playOfficialEpisodeInApp(ytEp) },
                         onWatchNowHero = { hero ->
-                            viewModel.startPlayback(hero, EpisodeItem(1, "Episode 1"))
+                            val match = com.example.data.remote.OfficialYouTubeFeed
+                                .findMatchingEpisodes(hero.bestTitle, catalog.officialEpisodes)
+                                .firstOrNull()
+                            when {
+                                match != null -> viewModel.playOfficialEpisodeInApp(match)
+                                com.example.data.remote.OfficialYouTubeFeed.extractYouTubeVideoId(hero.trailerUrl) != null ->
+                                    viewModel.playTrailerInApp(hero)
+                                else -> viewModel.startPlayback(hero, EpisodeItem(1, "Episode 1"))
+                            }
                         },
                         onSaveHero = { hero, status -> viewModel.saveToWatchlist(hero, status) },
                         onOpenCast = { showCastSheet = true },

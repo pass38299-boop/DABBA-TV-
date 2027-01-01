@@ -60,6 +60,7 @@ import com.example.data.model.FreeSourceResolver
 import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
+import com.example.data.remote.OfficialYouTubeEpisode
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
@@ -76,6 +77,7 @@ fun HomeScreen(
     watchlistMalIds: Set<Int>,
     onAnimeClick: (AnimeItem) -> Unit,
     onHistoryClick: (WatchHistoryEntry) -> Unit,
+    onPlayOfficialEpisode: (OfficialYouTubeEpisode) -> Unit,
     onWatchNowHero: (AnimeItem) -> Unit,
     onSaveHero: (AnimeItem, WatchStatus) -> Unit,
     onOpenCast: () -> Unit,
@@ -199,6 +201,7 @@ fun HomeScreen(
         }
 
         val hasAnyAnime = catalog.recentEpisodes.isNotEmpty() ||
+            catalog.officialEpisodes.isNotEmpty() ||
             catalog.airingNow.isNotEmpty() ||
             catalog.topSeries.isNotEmpty() ||
             catalog.topMovies.isNotEmpty()
@@ -268,6 +271,28 @@ fun HomeScreen(
                         onWatchNow = { onWatchNowHero(hero) },
                         onSave = { onSaveHero(hero, WatchStatus.PLAN_TO_WATCH) }
                     )
+                }
+            }
+
+            // Watch Free Inside App — Live official episodes from Muse Asia, Muse India & Ani-One Asia
+            if (catalog.officialEpisodes.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "Watch Free Inside App",
+                        subtitle = "Plays live • Muse & Ani-One"
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(catalog.officialEpisodes, key = { "yt_${it.videoId}" }) { ep ->
+                            OfficialEpisodeCard(
+                                episode = ep,
+                                onClick = { onPlayOfficialEpisode(ep) }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -737,6 +762,93 @@ private fun RecentEpisodeCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialEpisodeCard(
+    episode: OfficialYouTubeEpisode,
+    onClick: () -> Unit
+) {
+    LiquidGlassCard(
+        modifier = Modifier
+            .width(248.dp)
+            .testTag("official_episode_${episode.videoId}"),
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(138.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                AsyncImage(
+                    model = episode.thumbnailUrl,
+                    contentDescription = episode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    ObsidianVoid.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(ElectricCyan.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "Play ${episode.title} in app",
+                        tint = ObsidianVoid,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    GlassBadge(
+                        text = episode.tag,
+                        accent = if (episode.isFullEpisode) NeonEmerald else AuroraViolet
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = episode.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${episode.channelName} • Play in App",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ElectricCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

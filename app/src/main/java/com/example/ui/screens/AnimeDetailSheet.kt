@@ -62,6 +62,8 @@ import com.example.data.model.EpisodeItem
 import com.example.data.model.FreeSourceResolver
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
+import com.example.data.remote.OfficialYouTubeEpisode
+import com.example.data.remote.OfficialYouTubeFeed
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.LiquidGlassCard
@@ -81,8 +83,11 @@ fun AnimeDetailScreen(
     downloads: List<DownloadRecord>,
     downloadProgressMap: Map<String, Int>,
     preferredProviderKeys: Set<String>,
+    officialEpisodes: List<OfficialYouTubeEpisode>,
     onBack: () -> Unit,
     onPlayEpisode: (EpisodeItem) -> Unit,
+    onPlayOfficialEpisode: (OfficialYouTubeEpisode) -> Unit,
+    onPlayTrailerInApp: () -> Unit,
     onExternalWatch: (EpisodeItem, String) -> Unit,
     onDownloadEpisode: (EpisodeItem) -> Unit,
     onSetWatchStatus: (WatchStatus) -> Unit,
@@ -94,6 +99,12 @@ fun AnimeDetailScreen(
             anime = anime,
             preferredProviderKeys = preferredProviderKeys
         )
+    }
+    val matchingOfficialEpisodes = remember(anime.bestTitle, officialEpisodes) {
+        OfficialYouTubeFeed.findMatchingEpisodes(anime.bestTitle, officialEpisodes)
+    }
+    val hasInAppTrailer = remember(anime.trailerUrl) {
+        OfficialYouTubeFeed.extractYouTubeVideoId(anime.trailerUrl) != null
     }
     BackHandler { onBack() }
 
@@ -243,15 +254,70 @@ fun AnimeDetailScreen(
                     }
                     if (!anime.trailerUrl.isNullOrBlank()) {
                         OutlinedButton(
-                            onClick = { FreeSourceResolver.openExternalSource(context, anime.trailerUrl) },
+                            onClick = {
+                                if (hasInAppTrailer) {
+                                    onPlayTrailerInApp()
+                                } else {
+                                    FreeSourceResolver.openExternalSource(context, anime.trailerUrl)
+                                }
+                            },
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .testTag("detail_trailer_in_app_button")
                         ) {
-                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(
+                                imageVector = if (hasInAppTrailer) Icons.Rounded.PlayArrow else Icons.Rounded.OpenInNew,
+                                contentDescription = null,
+                                tint = ElectricCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Watch Official Trailer")
+                            Text(if (hasInAppTrailer) "Watch Official Trailer In-App" else "Watch Official Trailer")
+                        }
+                    }
+
+                    if (matchingOfficialEpisodes.isNotEmpty()) {
+                        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    GlassBadge(text = "PLAYS IN APP", accent = NeonEmerald)
+                                    Text(
+                                        text = "Matching Official Free Episodes",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                }
+                                matchingOfficialEpisodes.forEach { ytEp ->
+                                    OutlinedButton(
+                                        onClick = { onPlayOfficialEpisode(ytEp) },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("detail_yt_ep_${ytEp.videoId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play ${ytEp.title} in app",
+                                            tint = NeonEmerald,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "${ytEp.channelName}: ${ytEp.title}",
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

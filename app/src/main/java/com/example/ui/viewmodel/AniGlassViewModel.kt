@@ -19,11 +19,14 @@ import com.example.data.model.UserProfile
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
+import com.example.data.remote.OfficialYouTubeEpisode
+import com.example.data.remote.OfficialYouTubeFeed
 import com.example.data.repository.AiDiscoveryRepository
 import com.example.data.repository.AnimeCatalogRepository
 import com.example.data.repository.LocalDataRepository
 import com.example.data.repository.OfflineDownloadManager
 import com.example.notifications.EpisodeAlertWorker
+import com.example.ui.screens.YouTubePlayerTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -40,6 +43,7 @@ import java.util.UUID
 
 data class CatalogState(
     val recentEpisodes: List<RecentEpisodeItem> = emptyList(),
+    val officialEpisodes: List<OfficialYouTubeEpisode> = emptyList(),
     val airingNow: List<AnimeItem> = emptyList(),
     val topSeries: List<AnimeItem> = emptyList(),
     val topMovies: List<AnimeItem> = emptyList(),
@@ -118,6 +122,9 @@ class AniGlassViewModel(
     private val _activePlayer = MutableStateFlow<PlayerTarget?>(null)
     val activePlayer: StateFlow<PlayerTarget?> = _activePlayer.asStateFlow()
 
+    private val _activeYouTubePlayer = MutableStateFlow<YouTubePlayerTarget?>(null)
+    val activeYouTubePlayer: StateFlow<YouTubePlayerTarget?> = _activeYouTubePlayer.asStateFlow()
+
     private val _aiMessages = MutableStateFlow(
         listOf(
             AiChatMessage(
@@ -179,15 +186,24 @@ class AniGlassViewModel(
     fun loadCatalog(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _catalogState.value = _catalogState.value.copy(isLoading = true, errorMessage = null)
+            // Fetch live official free YouTube episodes concurrently (Muse Asia, Muse India, Ani-One Asia)
+            launch {
+                val officialFeed = OfficialYouTubeFeed.fetchLatestOfficialEpisodes()
+                if (officialFeed.isNotEmpty()) {
+                    _catalogState.value = _catalogState.value.copy(
+                        officialEpisodes = officialFeed
+                    )
+                }
+            }
             catalogRepo.loadHomeBundle(forceRefresh)
                 .onSuccess { bundle ->
                     val countLabel = if (bundle.recentEpisodes.isNotEmpty()) {
-                        "Auto-Sync Active: ${bundle.recentEpisodes.size} newly aired episodes synced"
+                        "Auto-Sync Active: ${bundle.recentEpisodes.size} new eps + ${_catalogState.value.officialEpisodes.size} free in-app"
                     } else {
                         "Auto-Sync Active: ${bundle.airingNow.size} airing series loaded"
                     }
                     preferences.setLastEpisodeSyncMs(System.currentTimeMillis())
-                    _catalogState.value = CatalogState(
+                    _catalogState.value = _catalogState.value.copy(
                         recentEpisodes = bundle.recentEpisodes,
                         airingNow = bundle.airingNow,
                         topSeries = bundle.topSeries,
@@ -362,6 +378,49 @@ class AniGlassViewModel(
             recordWatchProgress(target.anime, target.episode, lastPositionSeconds, totalDurationSeconds)
         }
         _activePlayer.value = null
+    }
+
+    fun playOfficialEpisodeInApp(episode: OfficialYouTubeEpisode) {
+        _activeYouTubePlayer.value = YouTubePlayerTarget(
+            videoId = episode.videoId,
+            title = episode.title,
+            subtitle = episode.channelName,
+            badge = episode.tag,
+            watchUrl = episode.watchUrl
+        )
+        viewModelScope.launch {
+            localRepo.recordHistory(
+                WatchHistoryEntry(
+                    malId = kotlin.math.abs(episode.videoId.hashCode()),
+                    title = episode.title,
+                    imageUrl = episode.thumbnailUrl,
+                    episodeNumber = 1,
+                    episodeTitle = "${episode.channelName} • ${episode.tag}",
+                    positionSeconds = 60,
+                    durationSeconds = 1440,
+                    genres = listOf("YT_VIDEO:${episode.videoId}", episode.channelName)
+                )
+            )
+        }
+    }
+
+    fun playTrailerInApp(anime: AnimeItem) {
+        val videoId = OfficialYouTubeFeed.extractYouTubeVideoId(anime.trailerUrl)
+        if (videoId == null) {
+            showMessage("No embeddable official trailer available for ${anime.bestTitle}.")
+            return
+        }
+        _activeYouTubePlayer.value = YouTubePlayerTarget(
+            videoId = videoId,
+            title = anime.bestTitle,
+            subtitle = "Official Trailer",
+            badge = "In-App HD",
+            watchUrl = anime.trailerUrl ?: "https://www.youtube.com/watch?v=$videoId"
+        )
+    }
+
+    fun closeYouTubePlayer() {
+        _activeYouTubePlayer.value = null
     }
 
     fun recordExternalWatch(anime: AnimeItem, episode: EpisodeItem, sourceLabel: String) {
