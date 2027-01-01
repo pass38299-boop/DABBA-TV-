@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,17 +45,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.absoluteValue
 import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
 import com.example.data.model.RecentEpisodeItem
@@ -67,8 +73,11 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonGradientColors
+import com.example.ui.theme.NeonPink
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SolarAmber
+import com.example.ui.theme.VipGradientColors
 import com.example.ui.viewmodel.CatalogState
 
 @Composable
@@ -78,6 +87,7 @@ fun HomeScreen(
     watchlistMalIds: Set<Int>,
     selectedCategory: MediaCategory,
     selectedLanguage: LanguageTag,
+    preferredGenres: List<String> = emptyList(),
     onSelectCategory: (MediaCategory) -> Unit,
     onSelectLanguage: (LanguageTag) -> Unit,
     onAnimeClick: (AnimeItem) -> Unit,
@@ -91,6 +101,51 @@ fun HomeScreen(
 ) {
     val prioritizedRecent = remember(catalog.recentEpisodes, watchlistMalIds) {
         catalog.recentEpisodes.sortedByDescending { it.anime.malId in watchlistMalIds }
+    }
+    val heroItems = remember(catalog.airingNow, catalog.recentEpisodes, catalog.topSeries, catalog.topMovies) {
+        (catalog.airingNow + catalog.recentEpisodes.map { it.anime } + catalog.topSeries + catalog.topMovies)
+            .distinctBy { it.malId }
+            .take(5)
+    }
+    val completedAnime = remember(catalog.topSeries, catalog.topMovies) {
+        (catalog.topSeries + catalog.topMovies)
+            .distinctBy { it.malId }
+            .filter { item ->
+                val s = item.status.lowercase()
+                s.contains("finished") || s.contains("complete")
+            }
+            .take(16)
+    }
+    val recommendedAnime = remember(catalog.airingNow, catalog.topSeries, catalog.topMovies, history, preferredGenres) {
+        val watchedIds = history.map { it.malId }.toSet()
+        val genreWeights = mutableMapOf<String, Int>()
+        preferredGenres.forEach { g ->
+            val key = g.trim().lowercase()
+            if (key.isNotEmpty() && !key.startsWith("yt_video:")) {
+                genreWeights[key] = (genreWeights[key] ?: 0) + 2
+            }
+        }
+        history.flatMap { it.genres }.forEach { g ->
+            val key = g.trim().lowercase()
+            if (key.isNotEmpty() && !key.startsWith("yt_video:")) {
+                genreWeights[key] = (genreWeights[key] ?: 0) + 1
+            }
+        }
+        if (genreWeights.isEmpty()) {
+            emptyList()
+        } else {
+            (catalog.airingNow + catalog.topSeries + catalog.topMovies)
+                .distinctBy { it.malId }
+                .filter { it.malId !in watchedIds }
+                .map { item ->
+                    val score = item.genres.sumOf { g -> genreWeights[g.trim().lowercase()] ?: 0 }
+                    item to score
+                }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .map { it.first }
+                .take(14)
+        }
     }
     val filteredInApp = remember(catalog.officialEpisodes, selectedCategory, selectedLanguage) {
         OfficialYouTubeFeed.filterLibrary(
@@ -154,7 +209,7 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(11.dp))
-                        .background(Brush.linearGradient(listOf(ElectricCyan, AuroraViolet))),
+                        .background(Brush.linearGradient(NeonGradientColors)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -302,18 +357,14 @@ fun HomeScreen(
                 }
             }
         } else {
-            // Featured Hero Banner
-            val hero = catalog.airingNow.firstOrNull()
-                ?: catalog.recentEpisodes.firstOrNull()?.anime
-                ?: catalog.topSeries.firstOrNull()
-                ?: catalog.topMovies.firstOrNull()
-            if (hero != null) {
+            // Featured Parallax Hero Slider
+            if (heroItems.isNotEmpty()) {
                 item {
-                    HeroBannerCard(
-                        anime = hero,
-                        onOpen = { onAnimeClick(hero) },
-                        onWatchNow = { onWatchNowHero(hero) },
-                        onSave = { onSaveHero(hero, WatchStatus.PLAN_TO_WATCH) }
+                    ParallaxHeroSlider(
+                        items = heroItems,
+                        onOpen = onAnimeClick,
+                        onWatchNow = onWatchNowHero,
+                        onSave = { onSaveHero(it, WatchStatus.PLAN_TO_WATCH) }
                     )
                 }
             }
@@ -545,16 +596,48 @@ fun HomeScreen(
                 }
             }
 
-            // Airing Now Carousel
+            // Personalized Recommendations based on watchlist/history/taste genres
+            if (recommendedAnime.isNotEmpty()) {
+                item {
+                    SectionHeader(title = "Recommended For You", subtitle = "Matched to your genres")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(recommendedAnime, key = { "rec_for_you_${it.malId}" }) { anime ->
+                            AnimePosterCard(anime = anime, onClick = { onAnimeClick(anime) })
+                        }
+                    }
+                }
+            }
+
+            // Airing Now / New Releases Carousel
             if (catalog.airingNow.isNotEmpty()) {
                 item {
-                    SectionHeader(title = "Airing This Season", subtitle = "Auto-updated episodes")
+                    SectionHeader(title = "New Releases", subtitle = "Airing this season")
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         items(catalog.airingNow, key = { "air_${it.malId}" }) { anime ->
+                            AnimePosterCard(anime = anime, onClick = { onAnimeClick(anime) })
+                        }
+                    }
+                }
+            }
+
+            // Completed Anime Carousel
+            if (completedAnime.isNotEmpty()) {
+                item {
+                    SectionHeader(title = "Completed Anime", subtitle = "Binge full seasons")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(completedAnime, key = { "comp_${it.malId}" }) { anime ->
                             AnimePosterCard(anime = anime, onClick = { onAnimeClick(anime) })
                         }
                     }
@@ -597,22 +680,89 @@ fun HomeScreen(
 }
 
 @Composable
+private fun ParallaxHeroSlider(
+    items: List<AnimeItem>,
+    onOpen: (AnimeItem) -> Unit,
+    onWatchNow: (AnimeItem) -> Unit,
+    onSave: (AnimeItem) -> Unit
+) {
+    val pagerState = rememberPagerState(pageCount = { items.size })
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("hero_parallax_slider")
+        ) { page ->
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).coerceIn(-1f, 1f)
+            val absOffset = pageOffset.absoluteValue
+            val scale = 1f - (absOffset * 0.045f)
+            HeroBannerCard(
+                anime = items[page],
+                parallaxOffset = pageOffset,
+                cardScale = scale,
+                onOpen = { onOpen(items[page]) },
+                onWatchNow = { onWatchNow(items[page]) },
+                onSave = { onSave(items[page]) }
+            )
+        }
+        if (items.size > 1) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                repeat(items.size) { index ->
+                    val isSelected = pagerState.currentPage == index
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isSelected) 22.dp else 7.dp,
+                        label = "heroDotWidth"
+                    )
+                    val dotBrush = if (isSelected) {
+                        Brush.horizontalGradient(NeonGradientColors)
+                    } else {
+                        Brush.horizontalGradient(
+                            listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.28f))
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(7.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
+                            .background(dotBrush)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroBannerCard(
     anime: AnimeItem,
+    parallaxOffset: Float,
+    cardScale: Float,
     onOpen: () -> Unit,
     onWatchNow: () -> Unit,
     onSave: () -> Unit
 ) {
     Box(
         modifier = Modifier
-            .padding(horizontal = 20.dp)
             .fillMaxWidth()
             .height(340.dp)
+            .graphicsLayer {
+                scaleX = cardScale
+                scaleY = cardScale
+            }
             .clip(RoundedCornerShape(30.dp))
             .border(
-                width = 1.2.dp,
+                width = 1.4.dp,
                 brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.45f), ElectricCyan.copy(alpha = 0.35f), AuroraViolet.copy(alpha = 0.35f))
+                    listOf(ElectricCyan.copy(alpha = 0.72f), AuroraViolet.copy(alpha = 0.60f), NeonPink.copy(alpha = 0.52f))
                 ),
                 shape = RoundedCornerShape(30.dp)
             )
@@ -623,7 +773,13 @@ private fun HeroBannerCard(
             model = anime.imageUrl,
             contentDescription = anime.bestTitle,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.12f
+                    scaleY = 1.12f
+                    translationX = -parallaxOffset * 68f
+                }
         )
         Box(
             modifier = Modifier
@@ -632,7 +788,7 @@ private fun HeroBannerCard(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            ObsidianVoid.copy(alpha = 0.45f),
+                            ObsidianVoid.copy(alpha = 0.40f),
                             ObsidianVoid.copy(alpha = 0.94f)
                         )
                     )
@@ -646,8 +802,12 @@ private fun HeroBannerCard(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GlassBadge(text = "Featured", accent = ElectricCyan)
-                if (anime.score != null) {
-                    GlassBadge(text = "★ ${anime.displayScore}", accent = SolarAmber)
+                val score = anime.score
+                if (score != null) {
+                    GlassBadge(
+                        text = "★ ${anime.displayScore}",
+                        accent = if (score >= 8.5) NeonPink else SolarAmber
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -709,13 +869,29 @@ private fun SectionHeader(title: String, subtitle: String) {
             .fillMaxWidth()
             .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Bottom
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .height(18.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(ElectricCyan, AuroraViolet, NeonPink)))
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.labelMedium,
@@ -730,6 +906,7 @@ fun AnimePosterCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isTopRated = (anime.score ?: 0.0) >= 8.5
     Column(
         modifier = modifier
             .width(142.dp)
@@ -744,8 +921,14 @@ fun AnimePosterCard(
                 .clip(RoundedCornerShape(20.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .border(
-                    width = 0.8.dp,
-                    color = Color.White.copy(alpha = 0.18f),
+                    width = if (isTopRated) 1.3.dp else 0.9.dp,
+                    brush = if (isTopRated) {
+                        Brush.linearGradient(VipGradientColors.map { it.copy(alpha = 0.85f) })
+                    } else {
+                        Brush.linearGradient(
+                            listOf(ElectricCyan.copy(alpha = 0.25f), Color.White.copy(alpha = 0.14f))
+                        )
+                    },
                     shape = RoundedCornerShape(20.dp)
                 )
         ) {

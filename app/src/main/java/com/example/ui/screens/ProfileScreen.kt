@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
@@ -39,6 +40,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -63,14 +66,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.data.model.FreeProvider
 import com.example.data.model.UserProfile
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonPink
 import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.VipGradientColors
 
 private val GENRE_OPTIONS = listOf(
     "Action", "Adventure", "Fantasy", "Sci-Fi", "Drama",
@@ -137,7 +141,16 @@ fun ProfileScreen(
 
         // User Header Card
         item {
-            LiquidGlassCard(strong = true, modifier = Modifier.fillMaxWidth()) {
+            val totalPoints = watchlistCount * 5 + historyCount * 10 + downloadCount * 15
+            val (rankLabel, nextMilestone) = when {
+                totalPoints >= 300 -> "DABBA Legend" to 500
+                totalPoints >= 150 -> "Otaku Pro" to 300
+                totalPoints >= 50 -> "Anime Explorer" to 150
+                else -> "Newcomer" to 50
+            }
+            val rankProgress = (totalPoints.toFloat() / nextMilestone.toFloat()).coerceIn(0f, 1f)
+
+            LiquidGlassCard(strong = true, neonBorder = true, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val photo = profile?.photoUrl.orEmpty()
@@ -149,14 +162,15 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .size(66.dp)
                                     .clip(CircleShape)
-                                    .border(2.dp, ElectricCyan, CircleShape)
+                                    .border(2.dp, Brush.linearGradient(VipGradientColors), CircleShape)
                             )
                         } else {
                             Box(
                                 modifier = Modifier
                                     .size(66.dp)
                                     .clip(CircleShape)
-                                    .background(ElectricCyan.copy(alpha = 0.2f)),
+                                    .background(Brush.linearGradient(listOf(ElectricCyan.copy(alpha = 0.25f), AuroraViolet.copy(alpha = 0.28f))))
+                                    .border(2.dp, Brush.linearGradient(VipGradientColors), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Rounded.Person, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(34.dp))
@@ -164,18 +178,60 @@ fun ProfileScreen(
                         }
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = displayName.ifBlank { "Anime Fan" },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = displayName.ifBlank { "Anime Fan" },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GlassBadge(text = rankLabel, accent = NeonPink)
+                                GlassBadge(text = "$totalPoints PTS", accent = ElectricCyan)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEvents,
+                                contentDescription = null,
+                                tint = NeonPink,
+                                modifier = Modifier.size(16.dp)
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Saved locally on this device",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Next Rank Progress",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        Text(
+                            text = "$totalPoints / $nextMilestone PTS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan
+                        )
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { rankProgress },
+                        color = NeonPink,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                    )
 
                     Spacer(modifier = Modifier.height(18.dp))
                     Row(
@@ -214,7 +270,7 @@ fun ProfileScreen(
                             Column {
                                 Text("Dark Mode", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Immersive obsidian liquid glass",
+                                    "Neon dark liquid glass theme",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

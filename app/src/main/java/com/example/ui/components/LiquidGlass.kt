@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.LocalGlassPalette
+import com.example.ui.theme.NeonPink
+import com.example.ui.theme.VipGradientColors
 
 @Composable
 fun LiquidGlassBackground(
@@ -99,12 +101,12 @@ fun LiquidGlassBackground(
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(glass.glowCyan.copy(alpha = glass.glowCyan.alpha * 0.65f), Color.Transparent),
-                        center = Offset(size.width * 0.5f, size.height * 0.92f),
-                        radius = size.width * 0.9f
+                        colors = listOf(glass.glowPink, Color.Transparent),
+                        center = Offset(size.width * 0.5f, size.height * 0.90f),
+                        radius = size.width * 0.85f
                     ),
-                    radius = size.width * 0.9f,
-                    center = Offset(size.width * 0.5f, size.height * 0.92f)
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.5f, size.height * 0.90f)
                 )
             },
         content = content
@@ -116,7 +118,8 @@ fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(24.dp),
     strong: Boolean = false,
-    borderWidth: Dp = 1.dp,
+    neonBorder: Boolean = false,
+    borderWidth: Dp = if (neonBorder) 1.4.dp else 1.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -136,14 +139,20 @@ fun LiquidGlassCard(
             )
         )
     }
-    val rimBrush = Brush.linearGradient(
-        colors = listOf(
-            glass.glassHighlight,
-            glass.glassBorder,
-            glass.glassBorder.copy(alpha = glass.glassBorder.alpha * 0.45f),
-            glass.glassHighlight.copy(alpha = 0.25f)
+    val rimBrush = if (neonBorder) {
+        Brush.linearGradient(
+            colors = VipGradientColors.map { it.copy(alpha = 0.78f) }
         )
-    )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                glass.glassHighlight,
+                glass.glassBorder,
+                ElectricCyan.copy(alpha = 0.22f),
+                glass.glassHighlight.copy(alpha = 0.25f)
+            )
+        )
+    }
     val clickMod = if (onClick != null) {
         Modifier.clickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -232,9 +241,9 @@ fun LiquidGlassBottomBar(
                             .background(pillColor)
                             .then(
                                 if (isSelected) Modifier.border(
-                                    width = 0.8.dp,
+                                    width = 0.9.dp,
                                     brush = Brush.linearGradient(
-                                        listOf(ElectricCyan.copy(alpha = 0.65f), AuroraViolet.copy(alpha = 0.45f))
+                                        listOf(ElectricCyan.copy(alpha = 0.75f), AuroraViolet.copy(alpha = 0.55f), NeonPink.copy(alpha = 0.40f))
                                     ),
                                     shape = CircleShape
                                 ) else Modifier
@@ -275,7 +284,7 @@ fun LiquidGlassBottomBar(
 
 private object BrushColorHelper {
     fun activePill(isDark: Boolean): Color =
-        if (isDark) Color(0x3838BDF8) else Color(0x280284C7)
+        if (isDark) ElectricCyan.copy(alpha = 0.18f) else ElectricCyan.copy(alpha = 0.14f)
 }
 
 @Composable

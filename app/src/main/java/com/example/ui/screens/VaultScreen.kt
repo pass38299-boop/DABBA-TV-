@@ -57,6 +57,7 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonPink
 import com.example.ui.theme.ObsidianVoid
 
 private enum class VaultTab(val label: String) {
@@ -70,6 +71,7 @@ fun VaultScreen(
     downloadsState: UiState<List<DownloadRecord>>,
     downloadProgressMap: Map<String, Int>,
     usedStorageBytes: Long,
+    historyCount: Int = 0,
     onOpenWatchlistItem: (WatchlistEntry) -> Unit,
     onIncrementEpisode: (WatchlistEntry) -> Unit,
     onRemoveWatchlist: (Int) -> Unit,
@@ -79,6 +81,10 @@ fun VaultScreen(
     var selectedSection by remember { mutableStateOf(VaultTab.WATCHLIST) }
     var statusFilter by remember { mutableStateOf<WatchStatus?>(null) }
 
+    val watchlistCount = (watchlistState as? UiState.Success)?.data?.size ?: 0
+    val downloadsCount = (downloadsState as? UiState.Success)?.data?.size ?: 0
+    val activityPoints = watchlistCount * 5 + historyCount * 10 + downloadsCount * 15
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -86,16 +92,25 @@ fun VaultScreen(
             .testTag("vault_screen")
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-            Text(
-                text = "Vault",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "Cloud watchlist & offline viewing library",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Vault",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Saved watchlist & offline viewing library",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                GlassBadge(text = "$activityPoints PTS", accent = NeonPink)
+            }
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -157,7 +172,7 @@ fun VaultScreen(
                         EmptyVaultPlaceholder(
                             icon = Icons.Rounded.Bookmark,
                             title = "Your watchlist is empty",
-                            subtitle = "Save anime series or movies from Home, Search, or AI Discovery to sync them across devices."
+                            subtitle = "Save anime series or movies from Home, Search, or AI Discovery to keep them saved on this device."
                         )
                     } else {
                         LazyColumn(
@@ -286,6 +301,18 @@ private fun WatchlistCard(
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (entry.episodesTotal > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { (entry.episodesWatched.toFloat() / entry.episodesTotal.toFloat()).coerceIn(0.03f, 1f) },
+                        color = ElectricCyan,
+                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(CircleShape)
+                    )
+                }
             }
             IconButton(onClick = onIncrement) {
                 Icon(Icons.Rounded.Add, contentDescription = "Increment watched episode", tint = NeonEmerald)

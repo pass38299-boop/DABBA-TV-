@@ -269,6 +269,7 @@ private fun DabbaTvApp(
                         watchlistMalIds = watchlistMalIds,
                         selectedCategory = selectedCategory,
                         selectedLanguage = selectedLanguage,
+                        preferredGenres = userProfile?.favoriteGenres.orEmpty(),
                         onSelectCategory = { viewModel.selectCategory(it) },
                         onSelectLanguage = { viewModel.selectLanguage(it) },
                         onAnimeClick = { viewModel.selectAnime(it) },
@@ -343,6 +344,7 @@ private fun DabbaTvApp(
                         downloadsState = downloadsState,
                         downloadProgressMap = downloadProgressMap,
                         usedStorageBytes = usedStorageBytes,
+                        historyCount = historyList.size,
                         onOpenWatchlistItem = { entry ->
                             viewModel.openAnimeByMalId(entry.malId, entry.title, entry.imageUrl)
                         },

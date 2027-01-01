@@ -2,13 +2,13 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Liquid Glass Obsidian Dark Palette (Primary Cinematic Mode)
-val ObsidianVoid = Color(0xFF060911)
-val ObsidianSurface = Color(0xFF0D1321)
-val ObsidianSurfaceElevated = Color(0xFF131C30)
-val ObsidianSurfaceHighest = Color(0xFF1B2742)
-val GlassTintDark = Color(0x66162138)
-val GlassTintDarkStrong = Color(0xA60F172A)
+// Neon Dark Cinema Palette (#1C2526 base with Blue #00DDEB, Purple #C45AEC, Pink #FF007F)
+val ObsidianVoid = Color(0xFF1C2526)
+val ObsidianSurface = Color(0xFF232E30)
+val ObsidianSurfaceElevated = Color(0xFF2A383A)
+val ObsidianSurfaceHighest = Color(0xFF334447)
+val GlassTintDark = Color(0xA6232F31)
+val GlassTintDarkStrong = Color(0xD91E2829)
 val GlassBorderDark = Color(0x33FFFFFF)
 val GlassBorderHighlight = Color(0x55FFFFFF)
 
@@ -20,18 +20,22 @@ val MistSurfaceHighest = Color(0xFFDDE6F5)
 val GlassTintLight = Color(0xB8FFFFFF)
 val GlassBorderLight = Color(0x380F172A)
 
-// Accent System: Electric Cyan + Aurora Violet + Coral Ember
-val ElectricCyan = Color(0xFF38BDF8)
-val ElectricCyanDeep = Color(0xFF0284C7)
-val AuroraViolet = Color(0xFF8B5CF6)
-val AuroraVioletSoft = Color(0xFFA78BFA)
+// Neon Accent System: Electric Cyan + Neon Purple + Neon Pink
+val ElectricCyan = Color(0xFF00DDEB)
+val ElectricCyanDeep = Color(0xFF0099A8)
+val AuroraViolet = Color(0xFFC45AEC)
+val AuroraVioletSoft = Color(0xFFD894F2)
+val NeonPink = Color(0xFFFF007F)
 val NeonEmerald = Color(0xFF34D399)
 val CoralEmber = Color(0xFFFB7185)
 val SolarAmber = Color(0xFFFBBF24)
 
+val NeonGradientColors = listOf(ElectricCyan, AuroraViolet, NeonPink)
+val VipGradientColors = listOf(NeonPink, AuroraViolet, ElectricCyan)
+
 // Text Colors
 val TextPrimaryDark = Color(0xFFF8FAFC)
-val TextSecondaryDark = Color(0xFF94A3B8)
-val TextTertiaryDark = Color(0xFF64748B)
+val TextSecondaryDark = Color(0xFFA7B8BA)
+val TextTertiaryDark = Color(0xFF728688)
 val TextPrimaryLight = Color(0xFF0F172A)
 val TextSecondaryLight = Color(0xFF475569)

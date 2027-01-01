@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +28,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,7 +58,6 @@ import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
 import com.example.data.model.DownloadRecord
 import com.example.data.model.EpisodeItem
-import com.example.data.model.FreeSourceResolver
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
 import com.example.data.remote.OfficialYouTubeEpisode
@@ -70,6 +68,7 @@ import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonPink
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SolarAmber
 
@@ -91,6 +90,7 @@ fun AnimeDetailScreen(
     onSetWatchStatus: (WatchStatus) -> Unit,
     onOpenCast: () -> Unit
 ) {
+    val context = LocalContext.current
     val matchingOfficialEpisodes = remember(anime.bestTitle, officialEpisodes) {
         OfficialYouTubeFeed.findMatchingEpisodes(anime.bestTitle, officialEpisodes)
     }
@@ -151,14 +151,44 @@ fun AnimeDetailScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                         }
-                        IconButton(
-                            onClick = onOpenCast,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(ObsidianVoid.copy(alpha = 0.55f))
-                                .testTag("detail_cast_button")
-                        ) {
-                            Icon(Icons.Rounded.Cast, contentDescription = "Cast", tint = Color.White)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconButton(
+                                onClick = {
+                                    val shareLines = buildString {
+                                        append(anime.bestTitle)
+                                        append(" (${anime.type})")
+                                        anime.score?.let { append(" • ★ ${anime.displayScore}") }
+                                        if (anime.genres.isNotEmpty()) {
+                                            append("\n")
+                                            append(anime.genres.take(4).joinToString(" • "))
+                                        }
+                                        append("\n\nWatching on DABBA TV")
+                                    }
+                                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, anime.bestTitle)
+                                        putExtra(Intent.EXTRA_TEXT, shareLines)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(sendIntent, "Share ${anime.bestTitle}"))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(ObsidianVoid.copy(alpha = 0.55f))
+                                    .testTag("detail_share_button")
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share ${anime.bestTitle}", tint = Color.White)
+                            }
+                            IconButton(
+                                onClick = onOpenCast,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(ObsidianVoid.copy(alpha = 0.55f))
+                                    .testTag("detail_cast_button")
+                            ) {
+                                Icon(Icons.Rounded.Cast, contentDescription = "Cast", tint = Color.White)
+                            }
                         }
                     }
 
@@ -169,8 +199,12 @@ fun AnimeDetailScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassBadge(text = anime.type, accent = ElectricCyan)
-                            if (anime.score != null) {
-                                GlassBadge(text = "★ ${anime.displayScore}", accent = SolarAmber)
+                            val scoreValue = anime.score
+                            if (scoreValue != null) {
+                                GlassBadge(
+                                    text = "★ ${anime.displayScore}",
+                                    accent = if (scoreValue >= 8.5) NeonPink else SolarAmber
+                                )
                             }
                             if (anime.year != null) {
                                 GlassBadge(text = "${anime.year}", accent = AuroraViolet)
