@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -35,7 +34,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -74,18 +72,14 @@ private val QUALITY_OPTIONS = listOf("4K HDR", "1080p HD", "720p Data Saver")
 @Composable
 fun ProfileScreen(
     profile: UserProfile?,
-    authDisplayName: String,
-    authEmail: String,
-    authPhotoUrl: String,
     watchlistCount: Int,
     historyCount: Int,
     downloadCount: Int,
     isDarkMode: Boolean,
     onToggleDarkMode: (Boolean) -> Unit,
-    onSaveProfile: (displayName: String, bio: String, genres: List<String>, quality: String, autoSync: Boolean) -> Unit,
-    onSignOut: () -> Unit
+    onSaveProfile: (displayName: String, bio: String, genres: List<String>, quality: String, autoSync: Boolean) -> Unit
 ) {
-    var displayName by remember { mutableStateOf(authDisplayName.ifBlank { "Anime Fan" }) }
+    var displayName by remember { mutableStateOf("Anime Fan") }
     var bio by remember { mutableStateOf("Streaming anime in liquid glass.") }
     var selectedQuality by remember { mutableStateOf("1080p HD") }
     var autoEpisodeCheck by remember { mutableStateOf(true) }
@@ -93,7 +87,7 @@ fun ProfileScreen(
 
     LaunchedEffect(profile) {
         if (profile != null) {
-            displayName = profile.displayName.ifBlank { authDisplayName }
+            displayName = profile.displayName.ifBlank { "Anime Fan" }
             bio = profile.bio
             selectedQuality = profile.preferredQuality
             autoEpisodeCheck = profile.autoEpisodeCheck
@@ -124,7 +118,7 @@ fun ProfileScreen(
             LiquidGlassCard(strong = true, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        val photo = profile?.photoUrl?.takeIf { it.isNotBlank() } ?: authPhotoUrl
+                        val photo = profile?.photoUrl.orEmpty()
                         if (photo.isNotBlank()) {
                             AsyncImage(
                                 model = photo,
@@ -154,7 +148,7 @@ fun ProfileScreen(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = authEmail.ifBlank { "Signed in with Google" },
+                                text = "Saved locally on this device",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -278,7 +272,7 @@ fun ProfileScreen(
                         }
                     }
 
-                    Text("Favorite Genres (used by AniGlass AI)", style = MaterialTheme.typography.labelLarge)
+                    Text("Favorite Genres (used by DABBA TV AI)", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GENRE_OPTIONS.forEach { g ->
                             val isSel = g in selectedGenres
@@ -346,29 +340,13 @@ fun ProfileScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "AniGlass • Liquid Glass Edition",
+                            text = "DABBA TV • Liquid Glass Edition",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = ElectricCyan)
                 }
-            }
-        }
-
-        // Sign Out
-        item {
-            OutlinedButton(
-                onClick = onSignOut,
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .testTag("sign_out_button")
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
             }
         }
     }

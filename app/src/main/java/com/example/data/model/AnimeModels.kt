@@ -1,34 +1,28 @@
 package com.example.data.model
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
+import com.squareup.moshi.JsonClass
 
-// ---------------- FIRESTORE MODELS ----------------
+// ---------------- LOCAL PERSISTED MODELS ----------------
 
-@Keep
-@IgnoreExtraProperties
+@JsonClass(generateAdapter = true)
 data class UserProfile(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val displayName: String = "",
+    val id: String = "local",
+    val userId: String = "local",
+    val displayName: String = "Anime Fan",
     val email: String = "",
     val photoUrl: String = "",
-    val bio: String = "",
-    val favoriteGenres: List<String> = emptyList(),
+    val bio: String = "Streaming anime in liquid glass.",
+    val favoriteGenres: List<String> = listOf("Action", "Fantasy", "Sci-Fi"),
     val preferredQuality: String = "1080p HD",
     val autoEpisodeCheck: Boolean = true,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
+@JsonClass(generateAdapter = true)
 data class WatchlistEntry(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val malId: Int = 0,
     val title: String = "",
     val imageUrl: String = "",
@@ -39,8 +33,8 @@ data class WatchlistEntry(
     val episodesWatched: Int = 0,
     val genres: List<String> = emptyList(),
     val airingStatus: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 enum class WatchStatus(val key: String, val label: String) {
@@ -55,11 +49,10 @@ enum class WatchStatus(val key: String, val label: String) {
     }
 }
 
-@Keep
-@IgnoreExtraProperties
+@JsonClass(generateAdapter = true)
 data class WatchHistoryEntry(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val malId: Int = 0,
     val title: String = "",
     val imageUrl: String = "",
@@ -68,15 +61,14 @@ data class WatchHistoryEntry(
     val positionSeconds: Int = 0,
     val durationSeconds: Int = 0,
     val genres: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
-@Keep
-@IgnoreExtraProperties
+@JsonClass(generateAdapter = true)
 data class DownloadRecord(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val malId: Int = 0,
     val title: String = "",
     val episodeNumber: Int = 1,
@@ -86,8 +78,8 @@ data class DownloadRecord(
     val fileSizeBytes: Long = 0L,
     val downloadState: String = "COMPLETED",
     val progressPercent: Int = 0,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 // ---------------- CATALOG & UI DOMAIN MODELS ----------------

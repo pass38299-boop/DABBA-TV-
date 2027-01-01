@@ -10,19 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -32,17 +28,15 @@ import com.example.data.model.EpisodeItem
 import com.example.data.model.UiState
 import com.example.data.repository.AiDiscoveryRepository
 import com.example.data.repository.AnimeCatalogRepository
-import com.example.data.repository.FirestoreRepository
+import com.example.data.repository.LocalDataRepository
 import com.example.data.repository.OfflineDownloadManager
 import com.example.firebase.configureAppCheck
-import com.example.firebase.signOutUser
 import com.example.ui.components.AniTab
 import com.example.ui.components.CastDeviceSheet
 import com.example.ui.components.LiquidGlassBackground
 import com.example.ui.components.LiquidGlassBottomBar
 import com.example.ui.screens.AiDiscoveryScreen
 import com.example.ui.screens.AnimeDetailScreen
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.SearchScreen
@@ -51,9 +45,6 @@ import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.AniGlassTheme
 import com.example.ui.viewmodel.AniGlassViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,62 +73,31 @@ private fun AniGlassRoot(
     isDarkMode: Boolean
 ) {
     var showSplash by remember { mutableStateOf(true) }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    when {
-        showSplash -> SplashScreen(onFinished = { showSplash = false })
-        currentUser == null -> AuthScreen(
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+    if (showSplash) {
+        SplashScreen(onFinished = { showSplash = false })
+    } else {
+        DabbaTvApp(
+            prefs = prefs,
+            isDarkMode = isDarkMode
         )
-        else -> {
-            val uid = currentUser!!.uid
-            val email = currentUser!!.email.orEmpty()
-            val name = currentUser!!.displayName.orEmpty()
-            val photo = currentUser!!.photoUrl?.toString().orEmpty()
-            key(uid) {
-                AuthenticatedAniGlassApp(
-                    uid = uid,
-                    authDisplayName = name,
-                    authEmail = email,
-                    authPhotoUrl = photo,
-                    prefs = prefs,
-                    isDarkMode = isDarkMode
-                )
-            }
-        }
     }
 }
 
 @Composable
-private fun AuthenticatedAniGlassApp(
-    uid: String,
-    authDisplayName: String,
-    authEmail: String,
-    authPhotoUrl: String,
+private fun DabbaTvApp(
     prefs: UserPreferences,
     isDarkMode: Boolean
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: AniGlassViewModel = viewModel(
-        key = uid,
         factory = viewModelFactory {
             initializer {
                 AniGlassViewModel(
-                    uid = uid,
                     appContext = appContext,
-                    firestoreRepo = FirestoreRepository(appContext),
+                    localRepo = LocalDataRepository(appContext),
                     catalogRepo = AnimeCatalogRepository(),
                     aiRepo = AiDiscoveryRepository(),
                     downloadManager = OfflineDownloadManager(appContext),
@@ -261,9 +221,6 @@ private fun AuthenticatedAniGlassApp(
 
                     AniTab.PROFILE -> ProfileScreen(
                         profile = userProfile,
-                        authDisplayName = authDisplayName,
-                        authEmail = authEmail,
-                        authPhotoUrl = authPhotoUrl,
                         watchlistCount = watchlistList.size,
                         historyCount = historyList.size,
                         downloadCount = downloadsList.size,
@@ -271,9 +228,6 @@ private fun AuthenticatedAniGlassApp(
                         onToggleDarkMode = { viewModel.setDarkMode(it) },
                         onSaveProfile = { name, bio, genres, quality, autoSync ->
                             viewModel.updateProfile(name, bio, genres, quality, autoSync)
-                        },
-                        onSignOut = {
-                            signOutUser(credentialManager, scope)
                         }
                     )
                 }

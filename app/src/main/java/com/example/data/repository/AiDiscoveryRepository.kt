@@ -66,7 +66,7 @@ class AiDiscoveryRepository {
     )
 
     private val systemText = """
-        You are AniGlass AI, an expert anime discovery concierge inside the AniGlass app created by Vamsi.
+        You are DABBA TV AI, an expert anime discovery concierge inside the DABBA TV app created by Vamsi.
         Your job is to find real, verified anime series and movies across the entire anime world based on the user's request, mood, watch history, and watchlist.
         Always recommend accurate, existing titles with real release years, accurate genres, brief spoiler-free reasons, and legal streaming availability notes (e.g., Crunchyroll, Netflix, Disney+, Hulu, HiDive, theatrical/official sites).
         Never invent piracy sites or copyrighted unauthorized download mirrors.
@@ -168,7 +168,7 @@ class AiDiscoveryRepository {
             Result.success(parsed)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "AI discovery timed out", e)
-            Result.failure(Exception("AniGlass AI timed out. Please try again."))
+            Result.failure(Exception("DABBA TV AI timed out. Please try again."))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

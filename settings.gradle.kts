@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "AniGlass"
+rootProject.name = "DABBA TV"
 
 include(":app")

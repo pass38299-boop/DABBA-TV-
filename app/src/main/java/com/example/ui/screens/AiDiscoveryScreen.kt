@@ -109,7 +109,7 @@ fun AiDiscoveryScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "AniGlass AI",
+                    text = "DABBA TV AI",
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground
                 )

@@ -18,11 +18,8 @@ import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
 import com.example.data.repository.AiDiscoveryRepository
 import com.example.data.repository.AnimeCatalogRepository
-import com.example.data.repository.FirestoreRepository
+import com.example.data.repository.LocalDataRepository
 import com.example.data.repository.OfflineDownloadManager
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,9 +52,8 @@ data class PlayerTarget(
 )
 
 class AniGlassViewModel(
-    private val uid: String,
     private val appContext: Context,
-    private val firestoreRepo: FirestoreRepository,
+    private val localRepo: LocalDataRepository,
     private val catalogRepo: AnimeCatalogRepository,
     private val aiRepo: AiDiscoveryRepository,
     private val downloadManager: OfflineDownloadManager,
@@ -65,34 +61,30 @@ class AniGlassViewModel(
 ) : ViewModel() {
 
     private fun flowError(fallback: String, error: Throwable): UiState.Error {
-        val fsError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (fsError == null && error is CancellationException) throw error
-        val root = fsError ?: error
-        return UiState.Error(root.message ?: fallback)
+        if (error is CancellationException) throw error
+        return UiState.Error(error.message ?: fallback)
     }
 
     val profileState: StateFlow<UiState<UserProfile?>> =
-        firestoreRepo.observeProfile(uid)
+        localRepo.observeProfile()
             .map<UserProfile?, UiState<UserProfile?>> { UiState.Success(it) }
             .catch { error -> emit(flowError("Failed to load profile", error)) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val watchlistState: StateFlow<UiState<List<WatchlistEntry>>> =
-        firestoreRepo.observeWatchlist(uid)
+        localRepo.observeWatchlist()
             .map<List<WatchlistEntry>, UiState<List<WatchlistEntry>>> { UiState.Success(it) }
             .catch { error -> emit(flowError("Failed to load watchlist", error)) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val historyState: StateFlow<UiState<List<WatchHistoryEntry>>> =
-        firestoreRepo.observeHistory(uid)
+        localRepo.observeHistory()
             .map<List<WatchHistoryEntry>, UiState<List<WatchHistoryEntry>>> { UiState.Success(it) }
             .catch { error -> emit(flowError("Failed to load watch history", error)) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val downloadsState: StateFlow<UiState<List<DownloadRecord>>> =
-        firestoreRepo.observeDownloads(uid)
+        localRepo.observeDownloads()
             .map<List<DownloadRecord>, UiState<List<DownloadRecord>>> { UiState.Success(it) }
             .catch { error -> emit(flowError("Failed to load downloads", error)) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
@@ -126,7 +118,7 @@ class AniGlassViewModel(
             AiChatMessage(
                 id = "welcome",
                 isUser = false,
-                text = "Welcome to AniGlass AI. Ask me for any anime series, movie, hidden gem, or mood — I will analyze your watch history and find titles across the anime world with legal streaming notes."
+                text = "Welcome to DABBA TV AI. Ask me for any anime series, movie, hidden gem, or mood — I will analyze your watch history and find titles across the anime world with legal streaming notes."
             )
         )
     )
@@ -153,20 +145,8 @@ class AniGlassViewModel(
     private var searchJob: Job? = null
 
     init {
-        initializeUserProfile()
         loadCatalog()
         refreshStorageUsage()
-    }
-
-    private fun initializeUserProfile() {
-        val user = Firebase.auth.currentUser ?: return
-        viewModelScope.launch {
-            firestoreRepo.ensureProfileInitialized(
-                displayName = user.displayName.orEmpty(),
-                email = user.email.orEmpty(),
-                photoUrl = user.photoUrl?.toString().orEmpty()
-            )
-        }
     }
 
     fun loadCatalog(forceRefresh: Boolean = false) {
@@ -366,9 +346,8 @@ class AniGlassViewModel(
         durSec: Int
     ) {
         viewModelScope.launch {
-            firestoreRepo.recordHistory(
+            localRepo.recordHistory(
                 WatchHistoryEntry(
-                    userId = uid,
                     malId = anime.malId,
                     title = anime.bestTitle,
                     imageUrl = anime.imageUrl,
@@ -387,7 +366,6 @@ class AniGlassViewModel(
             val existing = (watchlistState.value as? UiState.Success)?.data
                 ?.firstOrNull { it.malId == anime.malId }
             val entry = WatchlistEntry(
-                userId = uid,
                 malId = anime.malId,
                 title = anime.bestTitle,
                 imageUrl = anime.imageUrl,
@@ -399,7 +377,7 @@ class AniGlassViewModel(
                 genres = anime.genres,
                 airingStatus = anime.status
             )
-            firestoreRepo.upsertWatchlist(entry)
+            localRepo.upsertWatchlist(entry)
                 .onSuccess { showMessage("Saved to ${status.label}") }
                 .onFailure { showMessage("Could not update watchlist: ${it.localizedMessage}") }
         }
@@ -407,7 +385,7 @@ class AniGlassViewModel(
 
     fun removeFromWatchlist(malId: Int) {
         viewModelScope.launch {
-            firestoreRepo.removeFromWatchlist(malId)
+            localRepo.removeFromWatchlist(malId)
                 .onSuccess { showMessage("Removed from watchlist") }
                 .onFailure { showMessage("Could not remove item") }
         }
@@ -421,7 +399,7 @@ class AniGlassViewModel(
             WatchStatus.COMPLETED.key
         } else entry.status
         viewModelScope.launch {
-            firestoreRepo.upsertWatchlist(
+            localRepo.upsertWatchlist(
                 entry.copy(episodesWatched = next, status = nextStatus)
             )
         }
@@ -439,9 +417,8 @@ class AniGlassViewModel(
             _downloadProgressMap.value = _downloadProgressMap.value + (key to 1)
             showMessage("Downloading ${anime.bestTitle} Ep ${episode.number} for offline playback...")
 
-            firestoreRepo.upsertDownload(
+            localRepo.upsertDownload(
                 DownloadRecord(
-                    userId = uid,
                     malId = anime.malId,
                     title = anime.bestTitle,
                     episodeNumber = episode.number,
@@ -463,9 +440,8 @@ class AniGlassViewModel(
             _downloadProgressMap.value = _downloadProgressMap.value - key
 
             result.onSuccess { (path, sizeBytes) ->
-                firestoreRepo.upsertDownload(
+                localRepo.upsertDownload(
                     DownloadRecord(
-                        userId = uid,
                         malId = anime.malId,
                         title = anime.bestTitle,
                         episodeNumber = episode.number,
@@ -481,9 +457,8 @@ class AniGlassViewModel(
                 showMessage("Offline ready: ${anime.bestTitle} Ep ${episode.number}")
             }.onFailure { err ->
                 Log.e("OfflineDownload", "Failed download", err)
-                firestoreRepo.upsertDownload(
+                localRepo.upsertDownload(
                     DownloadRecord(
-                        userId = uid,
                         malId = anime.malId,
                         title = anime.bestTitle,
                         episodeNumber = episode.number,
@@ -503,7 +478,7 @@ class AniGlassViewModel(
     fun deleteOfflineDownload(record: DownloadRecord) {
         viewModelScope.launch {
             downloadManager.deleteFile(record.localFilePath)
-            firestoreRepo.deleteDownload(record.malId, record.episodeNumber)
+            localRepo.deleteDownload(record.malId, record.episodeNumber)
             refreshStorageUsage()
             showMessage("Removed offline copy")
         }
@@ -547,7 +522,7 @@ class AniGlassViewModel(
                 )
                 _aiMessages.value = _aiMessages.value + aiMsg
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: "AniGlass AI could not complete your request."
+                val msg = err.localizedMessage ?: "DABBA TV AI could not complete your request."
                 _aiError.value = msg
             }
             _aiLoading.value = false
@@ -566,7 +541,7 @@ class AniGlassViewModel(
         autoEpisodeCheck: Boolean
     ) {
         viewModelScope.launch {
-            firestoreRepo.updateProfile(displayName, bio, favoriteGenres, preferredQuality, autoEpisodeCheck)
+            localRepo.updateProfile(displayName, bio, favoriteGenres, preferredQuality, autoEpisodeCheck)
                 .onSuccess { showMessage("Profile saved") }
                 .onFailure { showMessage("Failed to save profile: ${it.localizedMessage}") }
         }

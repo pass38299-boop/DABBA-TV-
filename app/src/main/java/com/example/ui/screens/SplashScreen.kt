@@ -113,14 +113,14 @@ fun SplashScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "AniGlass logo",
+                        contentDescription = "DABBA TV logo",
                         tint = ObsidianVoid,
                         modifier = Modifier.size(28.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "AniGlass",
+                    text = "DABBA TV",
                     style = MaterialTheme.typography.displayLarge.copy(
                         brush = Brush.linearGradient(listOf(Color.White, ElectricCyan, AuroraViolet))
                     ),

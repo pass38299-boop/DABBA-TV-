@@ -1,4 +1,4 @@
-name: Build AniGlass Android App
+name: Build DABBA TV Android App
 
 on:
   push:
@@ -66,10 +66,14 @@ jobs:
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
+          KEYSTORE_MODE="Repository debug.keystore"
           if [ ! -f debug.keystore ]; then
             if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
               echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+              KEYSTORE_MODE="Custom Secret (DEBUG_KEYSTORE_BASE64)"
             else
+              echo "DEBUG_KEYSTORE_BASE64 secret not set; generating a CI debug keystore for APK signing."
+              KEYSTORE_MODE="CI Debug Keystore"
               keytool -genkeypair -v \
                 -keystore debug.keystore \
                 -storepass android \
@@ -81,6 +85,10 @@ jobs:
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          KEYSTORE_SHA1="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey 2>/dev/null | grep -m1 'SHA1:' | awk '{print $2}' || echo 'unknown')"
+          echo "APK Signing SHA-1: $KEYSTORE_SHA1 ($KEYSTORE_MODE)"
+          echo "KEYSTORE_MODE=$KEYSTORE_MODE" >> "$GITHUB_ENV"
+          echo "KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
           touch .env
 
       - name: Configure Google Services (google-services.json)
@@ -142,10 +150,12 @@ jobs:
                   "configuration_version": "1",
               }
 
+          firebase_mode = "Live"
           if not gs_path.exists():
               print("::warning::app/google-services.json not found in repo or GOOGLE_SERVICES_JSON secret. Writing a CI-only placeholder so the debug APK compiles. Add the GOOGLE_SERVICES_JSON secret for live Firebase and Google Sign-In.")
               gs_path.parent.mkdir(parents=True, exist_ok=True)
               gs_path.write_text(json.dumps(make_placeholder(), indent=2), encoding="utf-8")
+              firebase_mode = "CI Placeholder (add GOOGLE_SERVICES_JSON secret)"
           else:
               data = json.loads(gs_path.read_text(encoding="utf-8"))
               clients = data.get("client", [])
@@ -163,6 +173,7 @@ jobs:
                   clients.append(make_placeholder()["client"][0])
                   data["client"] = clients
                   gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                  firebase_mode = "CI Placeholder (package missing in google-services.json)"
               else:
                   oauth_clients = target_client.get("oauth_client", [])
                   has_web_client = any(
@@ -179,8 +190,20 @@ jobs:
                           {"client_id": placeholder_web_client, "client_type": 3}
                       )
                       gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                      firebase_mode = "CI Placeholder (missing client_type 3)"
                   else:
+                      has_placeholder = any(
+                          "ci-placeholder" in str(oc.get("client_id", "")).lower()
+                          for oc in oauth_clients
+                      )
+                      if has_placeholder:
+                          firebase_mode = "CI Placeholder"
                       print(f"Verified app/google-services.json for {package_name} (client_type 3 present).")
+
+          gh_env = os.environ.get("GITHUB_ENV")
+          if gh_env:
+              with open(gh_env, "a", encoding="utf-8") as fh:
+                  fh.write(f"FIREBASE_MODE={firebase_mode}\n")
           PY
 
       - name: Build Debug APK
@@ -189,7 +212,7 @@ jobs:
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AniGlass-debug-apk
+          name: DABBA-TV-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
@@ -205,15 +228,15 @@ jobs:
             exit 1
           fi
 
-          ASSET_PATH="AniGlass-debug.apk"
+          ASSET_PATH="DABBA-TV-debug.apk"
           cp "$APK_FILE" "$ASSET_PATH"
 
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG_NAME="${GITHUB_REF_NAME}"
-            RELEASE_TITLE="AniGlass ${TAG_NAME}"
+            RELEASE_TITLE="DABBA TV ${TAG_NAME}"
           else
             TAG_NAME="latest"
-            RELEASE_TITLE="AniGlass Latest Build"
+            RELEASE_TITLE="DABBA TV Latest Build"
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git tag -f "$TAG_NAME" "$GITHUB_SHA"
@@ -221,7 +244,12 @@ jobs:
           fi
 
           BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          NOTES="Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE}). Download **${ASSET_PATH}** below to install on Android."
+          NOTES="Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE}).
+
+          - **Download**: \`${ASSET_PATH}\`
+          - **Firebase Config**: ${FIREBASE_MODE:-Unknown}
+          - **Keystore**: ${KEYSTORE_MODE:-Unknown}
+          - **Signing SHA-1**: \`${KEYSTORE_SHA1:-unknown}\`"
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             echo "Updating existing release: $TAG_NAME"
