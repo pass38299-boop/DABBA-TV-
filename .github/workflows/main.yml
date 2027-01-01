@@ -82,8 +82,108 @@ jobs:
           fi
           touch .env
 
+      - name: Configure Google Services (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+
+          gs_path = Path("app/google-services.json")
+          secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          package_name = "com.aistudio.aniglass.vxrnkp"
+          placeholder_web_client = "000000000000-ci-placeholder.apps.googleusercontent.com"
+
+          if secret:
+              raw = secret
+              if not raw.lstrip().startswith("{"):
+                  raw = base64.b64decode(raw).decode("utf-8")
+              json.loads(raw)  # fail early if secret is malformed JSON
+              gs_path.parent.mkdir(parents=True, exist_ok=True)
+              gs_path.write_text(raw, encoding="utf-8")
+              print("Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret.")
+
+          def make_placeholder():
+              return {
+                  "project_info": {
+                      "project_number": "000000000000",
+                      "project_id": "aniglass-ci-placeholder",
+                      "storage_bucket": "aniglass-ci-placeholder.appspot.com",
+                  },
+                  "client": [
+                      {
+                          "client_info": {
+                              "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                              "android_client_info": {"package_name": package_name},
+                          },
+                          "oauth_client": [
+                              {
+                                  "client_id": placeholder_web_client,
+                                  "client_type": 3,
+                              }
+                          ],
+                          "api_key": [{"current_key": "CI_PLACEHOLDER_API_KEY"}],
+                          "services": {
+                              "appinvite_service": {
+                                  "other_platform_oauth_client": [
+                                      {
+                                          "client_id": placeholder_web_client,
+                                          "client_type": 3,
+                                      }
+                                  ]
+                              }
+                          },
+                      }
+                  ],
+                  "configuration_version": "1",
+              }
+
+          if not gs_path.exists():
+              print("::warning::app/google-services.json not found in repo or GOOGLE_SERVICES_JSON secret. Writing a CI-only placeholder so the debug APK compiles. Add the GOOGLE_SERVICES_JSON secret for live Firebase and Google Sign-In.")
+              gs_path.parent.mkdir(parents=True, exist_ok=True)
+              gs_path.write_text(json.dumps(make_placeholder(), indent=2), encoding="utf-8")
+          else:
+              data = json.loads(gs_path.read_text(encoding="utf-8"))
+              clients = data.get("client", [])
+              target_client = next(
+                  (
+                      c for c in clients
+                      if c.get("client_info", {})
+                          .get("android_client_info", {})
+                          .get("package_name") == package_name
+                  ),
+                  None,
+              )
+              if target_client is None:
+                  print(f"::warning::app/google-services.json does not contain package {package_name}. Adding a CI-only placeholder client entry so default_web_client_id is generated.")
+                  clients.append(make_placeholder()["client"][0])
+                  data["client"] = clients
+                  gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+              else:
+                  oauth_clients = target_client.get("oauth_client", [])
+                  has_web_client = any(
+                      oc.get("client_type") == 3 and bool(oc.get("client_id"))
+                      for oc in oauth_clients
+                  )
+                  if not has_web_client:
+                      print("::warning::app/google-services.json is missing an oauth_client with client_type 3. Adding a CI-only placeholder web client so default_web_client_id is generated. Update GOOGLE_SERVICES_JSON for live Google Sign-In.")
+                      oauth_clients.append({"client_id": placeholder_web_client, "client_type": 3})
+                      target_client["oauth_client"] = oauth_clients
+                      target_client.setdefault("services", {}).setdefault(
+                          "appinvite_service", {}
+                      ).setdefault("other_platform_oauth_client", []).append(
+                          {"client_id": placeholder_web_client, "client_type": 3}
+                      )
+                      gs_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                  else:
+                      print(f"Verified app/google-services.json for {package_name} (client_type 3 present).")
+          PY
+
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
+        run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
