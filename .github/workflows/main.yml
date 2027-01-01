@@ -227,18 +227,20 @@ jobs:
             exit 1
           fi
 
-          ASSET_PATH="DABBA-TV-debug.apk"
-          cp "$APK_FILE" "$ASSET_PATH"
+          ASSET_PATH="${GITHUB_WORKSPACE}/DABBA-TV-debug.apk"
+          cp -f "$APK_FILE" "$ASSET_PATH"
+          ls -lh "$ASSET_PATH"
 
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG_NAME="${GITHUB_REF_NAME}"
             RELEASE_TITLE="DABBA TV ${TAG_NAME}"
           else
-            TAG_NAME="latest"
-            RELEASE_TITLE="DABBA TV Latest Build"
+            TAG_NAME="build-${GITHUB_RUN_NUMBER}"
+            RELEASE_TITLE="DABBA TV v1.0.${GITHUB_RUN_NUMBER}"
           fi
 
           BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          echo "Publishing release tag: ${TAG_NAME} (${RELEASE_TITLE})"
           {
             echo "tag_name=$TAG_NAME"
             echo "release_title=$RELEASE_TITLE"
@@ -246,7 +248,7 @@ jobs:
             echo "body<<EOF"
             echo "Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE})."
             echo ""
-            echo "- **Download**: \`${ASSET_PATH}\`"
+            echo "- **Download**: \`DABBA-TV-debug.apk\` (under **Assets** below)"
             echo "- **Firebase Config**: ${FIREBASE_MODE:-Unknown}"
             echo "- **Keystore**: ${KEYSTORE_MODE:-Unknown}"
             echo "- **Signing SHA-1**: \`${KEYSTORE_SHA1:-unknown}\`"
@@ -262,9 +264,34 @@ jobs:
           name: ${{ steps.release_meta.outputs.release_title }}
           body: ${{ steps.release_meta.outputs.body }}
           files: ${{ steps.release_meta.outputs.asset_path }}
+          fail_on_unmatched_files: true
           make_latest: "true"
           draft: false
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Published Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.release_meta.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          RELEASE_JSON="$(gh release view "$TAG_NAME" --json url,tagName,isDraft,assets)"
+          echo "$RELEASE_JSON"
+          RELEASE_URL="$(echo "$RELEASE_JSON" | python3 -c "import json,sys; print(json.load(sys.stdin)['url'])")"
+          ASSET_URL="$(echo "$RELEASE_JSON" | python3 -c "import json,sys; a=json.load(sys.stdin)['assets']; print(a[0]['url'] if a else '')")"
+          if [ -z "$ASSET_URL" ]; then
+            echo "::error::Release ${TAG_NAME} exists but has no uploaded APK asset!"
+            exit 1
+          fi
+          {
+            echo "## DABBA TV Release Published"
+            echo "- **Release Page**: ${RELEASE_URL}"
+            echo "- **Direct APK Download**: ${ASSET_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Published successfully: ${RELEASE_URL}"
+          echo "Direct APK asset: ${ASSET_URL}"
+
 
