@@ -216,10 +216,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Publish APK to GitHub Release
+      - name: Prepare Release Metadata
         if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: release_meta
         run: |
           set -euo pipefail
           APK_FILE="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -type f | head -n 1)"
@@ -237,31 +236,35 @@ jobs:
           else
             TAG_NAME="latest"
             RELEASE_TITLE="DABBA TV Latest Build"
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -f "$TAG_NAME" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG_NAME" --force
           fi
 
           BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
-          NOTES="Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE}).
+          {
+            echo "tag_name=$TAG_NAME"
+            echo "release_title=$RELEASE_TITLE"
+            echo "asset_path=$ASSET_PATH"
+            echo "body<<EOF"
+            echo "Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE})."
+            echo ""
+            echo "- **Download**: \`${ASSET_PATH}\`"
+            echo "- **Firebase Config**: ${FIREBASE_MODE:-Unknown}"
+            echo "- **Keystore**: ${KEYSTORE_MODE:-Unknown}"
+            echo "- **Signing SHA-1**: \`${KEYSTORE_SHA1:-unknown}\`"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
-          - **Download**: \`${ASSET_PATH}\`
-          - **Firebase Config**: ${FIREBASE_MODE:-Unknown}
-          - **Keystore**: ${KEYSTORE_MODE:-Unknown}
-          - **Signing SHA-1**: \`${KEYSTORE_SHA1:-unknown}\`"
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_meta.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.release_meta.outputs.release_title }}
+          body: ${{ steps.release_meta.outputs.body }}
+          files: ${{ steps.release_meta.outputs.asset_path }}
+          make_latest: "true"
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            echo "Updating existing release: $TAG_NAME"
-            gh release upload "$TAG_NAME" "$ASSET_PATH" --clobber
-            gh release edit "$TAG_NAME" \
-              --title "$RELEASE_TITLE" \
-              --notes "$NOTES" \
-              --latest
-          else
-            echo "Creating new release: $TAG_NAME"
-            gh release create "$TAG_NAME" "$ASSET_PATH" \
-              --title "$RELEASE_TITLE" \
-              --notes "$NOTES" \
-              --latest
-          fi
