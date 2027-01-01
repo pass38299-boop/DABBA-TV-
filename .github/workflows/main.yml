@@ -3,12 +3,13 @@ name: Build AniGlass Android App
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -191,3 +192,48 @@ jobs:
           name: AniGlass-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK_FILE="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -type f | head -n 1)"
+          if [ -z "$APK_FILE" ]; then
+            echo "::error::No debug APK found in app/build/outputs/apk/debug/"
+            exit 1
+          fi
+
+          ASSET_PATH="AniGlass-debug.apk"
+          cp "$APK_FILE" "$ASSET_PATH"
+
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            RELEASE_TITLE="AniGlass ${TAG_NAME}"
+          else
+            TAG_NAME="latest"
+            RELEASE_TITLE="AniGlass Latest Build"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG_NAME" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG_NAME" --force
+          fi
+
+          BUILD_DATE="$(date -u '+%Y-%m-%d %H:%M UTC')"
+          NOTES="Automated Android debug APK build from commit \`${GITHUB_SHA::7}\` (${BUILD_DATE}). Download **${ASSET_PATH}** below to install on Android."
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "Updating existing release: $TAG_NAME"
+            gh release upload "$TAG_NAME" "$ASSET_PATH" --clobber
+            gh release edit "$TAG_NAME" \
+              --title "$RELEASE_TITLE" \
+              --notes "$NOTES" \
+              --latest
+          else
+            echo "Creating new release: $TAG_NAME"
+            gh release create "$TAG_NAME" "$ASSET_PATH" \
+              --title "$RELEASE_TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi
