@@ -7,9 +7,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.UserPreferences
 import com.example.data.model.AiChatMessage
+import com.example.data.model.AiDiscoveryItem
 import com.example.data.model.AnimeItem
 import com.example.data.model.DownloadRecord
 import com.example.data.model.EpisodeItem
+import com.example.data.model.FreeProvider
 import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.SAMPLE_ANIME_STREAMS
 import com.example.data.model.UiState
@@ -21,6 +23,7 @@ import com.example.data.repository.AiDiscoveryRepository
 import com.example.data.repository.AnimeCatalogRepository
 import com.example.data.repository.LocalDataRepository
 import com.example.data.repository.OfflineDownloadManager
+import com.example.notifications.EpisodeAlertWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,11 +123,19 @@ class AniGlassViewModel(
             AiChatMessage(
                 id = "welcome",
                 isUser = false,
-                text = "Welcome to DABBA TV AI. Ask me for any anime series, movie, hidden gem, or mood — I will analyze your watch history and find titles across the anime world with legal streaming notes."
+                text = "Welcome to DABBA TV AI. Ask for any anime series, movie, genre, or free platform (Muse Asia, Ani-One, Crunchyroll, Tubi, RetroCrush). I use Gemini AI when available and automatically fall back to live catalog search so discovery always works.",
+                sourceLabel = "Gemini AI",
+                isFallback = false
             )
         )
     )
     val aiMessages: StateFlow<List<AiChatMessage>> = _aiMessages.asStateFlow()
+
+    val alertsEnabled: StateFlow<Boolean> = preferences.alertsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), true)
+
+    val preferredProviders: StateFlow<Set<String>> = preferences.preferredProviders
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserPreferences.DEFAULT_PROVIDERS)
 
     private val _aiLoading = MutableStateFlow(false)
     val aiLoading: StateFlow<Boolean> = _aiLoading.asStateFlow()
@@ -353,6 +364,11 @@ class AniGlassViewModel(
         _activePlayer.value = null
     }
 
+    fun recordExternalWatch(anime: AnimeItem, episode: EpisodeItem, sourceLabel: String) {
+        recordWatchProgress(anime, episode, posSec = 60, durSec = 1440)
+        showMessage("Opening ${anime.bestTitle} on $sourceLabel")
+    }
+
     private fun recordWatchProgress(
         anime: AnimeItem,
         episode: EpisodeItem,
@@ -533,14 +549,149 @@ class AniGlassViewModel(
                     id = UUID.randomUUID().toString(),
                     isUser = false,
                     text = resp.summary,
-                    recommendations = resp.recommendations
+                    recommendations = resp.recommendations,
+                    sourceLabel = "Gemini AI",
+                    isFallback = false
                 )
                 _aiMessages.value = _aiMessages.value + aiMsg
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: "DABBA TV AI could not complete your request."
-                _aiError.value = msg
+                Log.w("DabbaTvAI", "Cloud Gemini AI unavailable, using live catalog fallback", err)
+                runLiveCatalogAiFallback(
+                    rawQuery = trimmed,
+                    preferredProviderKeys = preferredProviders.value,
+                    geminiFailureReason = err.localizedMessage
+                )
             }
             _aiLoading.value = false
+        }
+    }
+
+    private suspend fun runLiveCatalogAiFallback(
+        rawQuery: String,
+        preferredProviderKeys: Set<String>,
+        geminiFailureReason: String?
+    ) {
+        val lower = rawQuery.lowercase()
+        val isLatestRequest = listOf("latest", "new", "airing", "today", "recent", "just aired", "episode")
+            .any { lower.contains(it) }
+        val typeFilter = when {
+            lower.contains("movie") || lower.contains("film") -> "movie"
+            lower.contains("series") || lower.contains("show") || lower.contains("tv") -> "tv"
+            else -> null
+        }
+
+        val platformHint = when {
+            lower.contains("muse") -> "Muse Asia"
+            lower.contains("ani-one") || lower.contains("anione") -> "Ani-One Asia"
+            lower.contains("retrocrush") || lower.contains("retro") -> "RetroCrush"
+            lower.contains("tubi") -> "Tubi"
+            lower.contains("crunchyroll") -> "Crunchyroll"
+            else -> null
+        }
+
+        val stopWords = setOf(
+            "find", "me", "show", "free", "anime", "series", "movies", "movie", "on", "in",
+            "watch", "best", "top", "good", "recommend", "based", "my", "history", "with",
+            "great", "like", "latest", "new", "aired", "episodes", "episode", "today",
+            "muse", "asia", "ani", "one", "anione", "tubi", "retrocrush", "crunchyroll",
+            "youtube", "streaming", "streams", "catalog", "platform", "platforms", "the", "a", "for", "and", "to", "of"
+        )
+        val cleanedKeywords = lower
+            .replace(Regex("[^a-z0-9\\s-]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.length >= 3 && it !in stopWords }
+            .take(3)
+            .joinToString(" ")
+
+        val fallbackItemsResult: Result<List<AnimeItem>> = when {
+            isLatestRequest && cleanedKeywords.isBlank() -> {
+                catalogRepo.loadHomeBundle(forceRefresh = true).map { bundle ->
+                    (bundle.recentEpisodes.map { it.anime } + bundle.airingNow)
+                        .distinctBy { it.malId }
+                        .take(6)
+                }
+            }
+            cleanedKeywords.isBlank() -> {
+                val bundle = catalogRepo.loadHomeBundle(forceRefresh = false).getOrNull()
+                if (bundle != null) {
+                    val pool = when (typeFilter) {
+                        "movie" -> bundle.topMovies
+                        "tv" -> bundle.airingNow + bundle.topSeries
+                        else -> bundle.airingNow + bundle.topSeries + bundle.topMovies
+                    }.distinctBy { it.malId }.take(6)
+                    Result.success(pool)
+                } else {
+                    catalogRepo.search("action", typeFilter)
+                }
+            }
+            else -> catalogRepo.search(cleanedKeywords, typeFilter)
+        }
+
+        fallbackItemsResult.onSuccess { items ->
+            val topItems = items.take(6)
+            val providerSummary = FreeProvider.externalCatalogProviders
+                .filter { preferredProviderKeys.contains(it.key) }
+                .ifEmpty { FreeProvider.externalCatalogProviders }
+                .joinToString(" • ") { it.shortLabel }
+
+            val recommendations = topItems.map { anime ->
+                val directSites = anime.streamingLinks.map { it.site }.distinct().take(3)
+                val streamLine = buildString {
+                    if (directSites.isNotEmpty()) {
+                        append("Official: ${directSites.joinToString(", ")}")
+                    } else if (platformHint != null) {
+                        append("Search free on $platformHint + $providerSummary")
+                    } else {
+                        append("Free search: $providerSummary")
+                    }
+                }
+                val matchReason = anime.synopsis
+                    .takeIf { it.isNotBlank() && !it.startsWith("Loading", ignoreCase = true) }
+                    ?.take(140)
+                    ?.let { if (it.length >= 140) "$it..." else it }
+                    ?: "Matched live catalog query${if (platformHint != null) " for $platformHint" else ""}."
+
+                AiDiscoveryItem(
+                    title = anime.bestTitle,
+                    mediaType = anime.type,
+                    year = anime.year ?: 0,
+                    genres = anime.genres.take(3),
+                    whyMatch = matchReason,
+                    streamingInfo = streamLine,
+                    ratingEstimate = anime.displayScore
+                )
+            }
+
+            val reasonNote = if (!geminiFailureReason.isNullOrBlank() &&
+                geminiFailureReason.contains("Firebase", ignoreCase = true)
+            ) {
+                "Cloud Gemini AI isn't active on this build"
+            } else {
+                "Cloud Gemini AI is temporarily unavailable"
+            }
+
+            val summaryText = if (recommendations.isNotEmpty()) {
+                val scope = when {
+                    isLatestRequest && cleanedKeywords.isBlank() -> "newly aired & trending anime"
+                    cleanedKeywords.isNotBlank() -> "\"$cleanedKeywords\""
+                    typeFilter == "movie" -> "top anime movies"
+                    else -> "popular anime right now"
+                }
+                "$reasonNote — switched automatically to Live Catalog Discovery for $scope. Tap any card to view details or launch free official sources directly."
+            } else {
+                "$reasonNote and no live catalog titles matched \"$rawQuery\". Try a shorter title, genre, or quick prompt above."
+            }
+
+            _aiMessages.value = _aiMessages.value + AiChatMessage(
+                id = UUID.randomUUID().toString(),
+                isUser = false,
+                text = summaryText,
+                recommendations = recommendations,
+                sourceLabel = "Live Catalog",
+                isFallback = true
+            )
+        }.onFailure { netErr ->
+            _aiError.value = "Both Gemini AI and Live Catalog are unreachable right now (${netErr.localizedMessage ?: "check internet"})."
         }
     }
 
@@ -566,6 +717,31 @@ class AniGlassViewModel(
         viewModelScope.launch {
             preferences.setDarkMode(enabled)
         }
+    }
+
+    fun setAlertsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAlertsEnabled(enabled)
+            if (enabled) {
+                EpisodeAlertWorker.schedulePeriodic(appContext)
+                showMessage("New episode alerts enabled")
+            } else {
+                EpisodeAlertWorker.cancelPeriodic(appContext)
+                showMessage("New episode alerts paused")
+            }
+        }
+    }
+
+    fun togglePreferredProvider(providerKey: String) {
+        viewModelScope.launch {
+            preferences.togglePreferredProvider(providerKey)
+        }
+    }
+
+    fun checkNewEpisodesNow() {
+        EpisodeAlertWorker.runCheckNow(appContext)
+        loadCatalog(forceRefresh = true)
+        showMessage("Checking newly aired episodes...")
     }
 
     fun showMessage(msg: String) {

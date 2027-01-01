@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,13 +25,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.local.UserPreferences
+import com.example.data.model.AnimeItem
 import com.example.data.model.EpisodeItem
+import com.example.data.model.SAMPLE_ANIME_STREAMS
 import com.example.data.model.UiState
 import com.example.data.repository.AiDiscoveryRepository
 import com.example.data.repository.AnimeCatalogRepository
 import com.example.data.repository.LocalDataRepository
 import com.example.data.repository.OfflineDownloadManager
 import com.example.firebase.configureAppCheck
+import com.example.notifications.EpisodeAlertWorker
 import com.example.ui.components.AniTab
 import com.example.ui.components.CastDeviceSheet
 import com.example.ui.components.LiquidGlassBackground
@@ -45,24 +49,53 @@ import com.example.ui.screens.VaultScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.AniGlassTheme
 import com.example.ui.viewmodel.AniGlassViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+data class NotificationTarget(
+    val malId: Int,
+    val title: String,
+    val imageUrl: String
+)
 
 class MainActivity : ComponentActivity() {
+    private val pendingDeepLink = MutableStateFlow<NotificationTarget?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // MUST run before Compose UI, ViewModels, or any Firebase operation
         configureAppCheck(this, intent)
+        extractDeepLink(intent)
 
         enableEdgeToEdge()
         setContent {
             val prefs = remember { UserPreferences(applicationContext) }
             val isDarkMode by prefs.isDarkMode.collectAsStateWithLifecycle(initialValue = true)
+            val deepLink by pendingDeepLink.collectAsStateWithLifecycle()
             AniGlassTheme(darkTheme = isDarkMode) {
                 AniGlassRoot(
                     prefs = prefs,
-                    isDarkMode = isDarkMode
+                    isDarkMode = isDarkMode,
+                    deepLink = deepLink,
+                    onConsumeDeepLink = { pendingDeepLink.value = null }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLink(intent)
+    }
+
+    private fun extractDeepLink(intent: Intent?) {
+        val malId = intent?.getIntExtra(EpisodeAlertWorker.EXTRA_OPEN_MAL_ID, -1) ?: -1
+        if (malId > 0) {
+            val title = intent?.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_TITLE).orEmpty().ifBlank { "Anime #$malId" }
+            val imageUrl = intent?.getStringExtra(EpisodeAlertWorker.EXTRA_OPEN_IMAGE).orEmpty()
+            pendingDeepLink.value = NotificationTarget(malId = malId, title = title, imageUrl = imageUrl)
+            intent?.removeExtra(EpisodeAlertWorker.EXTRA_OPEN_MAL_ID)
         }
     }
 }
@@ -70,16 +103,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AniGlassRoot(
     prefs: UserPreferences,
-    isDarkMode: Boolean
+    isDarkMode: Boolean,
+    deepLink: NotificationTarget?,
+    onConsumeDeepLink: () -> Unit
 ) {
     var showSplash by remember { mutableStateOf(true) }
 
-    if (showSplash) {
+    if (showSplash && deepLink == null) {
         SplashScreen(onFinished = { showSplash = false })
     } else {
         DabbaTvApp(
             prefs = prefs,
-            isDarkMode = isDarkMode
+            isDarkMode = isDarkMode,
+            deepLink = deepLink,
+            onConsumeDeepLink = onConsumeDeepLink
         )
     }
 }
@@ -87,7 +124,9 @@ private fun AniGlassRoot(
 @Composable
 private fun DabbaTvApp(
     prefs: UserPreferences,
-    isDarkMode: Boolean
+    isDarkMode: Boolean,
+    deepLink: NotificationTarget?,
+    onConsumeDeepLink: () -> Unit
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -125,10 +164,27 @@ private fun DabbaTvApp(
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val downloadProgressMap by viewModel.downloadProgressMap.collectAsStateWithLifecycle()
     val usedStorageBytes by viewModel.usedStorageBytes.collectAsStateWithLifecycle()
+    val alertsEnabled by viewModel.alertsEnabled.collectAsStateWithLifecycle()
+    val preferredProviders by viewModel.preferredProviders.collectAsStateWithLifecycle()
 
     var currentTab by remember { mutableStateOf(AniTab.HOME) }
     var showCastSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(alertsEnabled) {
+        if (alertsEnabled) {
+            EpisodeAlertWorker.schedulePeriodic(appContext)
+        } else {
+            EpisodeAlertWorker.cancelPeriodic(appContext)
+        }
+    }
+
+    LaunchedEffect(deepLink) {
+        if (deepLink != null) {
+            viewModel.openAnimeByMalId(deepLink.malId, deepLink.title, deepLink.imageUrl)
+            onConsumeDeepLink()
+        }
+    }
 
     LaunchedEffect(snackbarMessage) {
         val msg = snackbarMessage
@@ -140,6 +196,7 @@ private fun DabbaTvApp(
 
     val historyList = (historyState as? UiState.Success)?.data.orEmpty()
     val watchlistList = (watchlistState as? UiState.Success)?.data.orEmpty()
+    val watchlistMalIds = remember(watchlistList) { watchlistList.map { it.malId }.toSet() }
     val downloadsList = (downloadsState as? UiState.Success)?.data.orEmpty()
     val userProfile = (profileState as? UiState.Success)?.data
 
@@ -159,8 +216,12 @@ private fun DabbaTvApp(
             watchlistEntry = watchlistList.firstOrNull { it.malId == anime.malId },
             downloads = downloadsList,
             downloadProgressMap = downloadProgressMap,
+            preferredProviderKeys = preferredProviders,
             onBack = { viewModel.clearSelectedAnime() },
             onPlayEpisode = { ep -> viewModel.startPlayback(anime, ep) },
+            onExternalWatch = { ep, sourceLabel ->
+                viewModel.recordExternalWatch(anime, ep, sourceLabel)
+            },
             onDownloadEpisode = { ep -> viewModel.downloadEpisodeOffline(anime, ep) },
             onSetWatchStatus = { st -> viewModel.saveToWatchlist(anime, st) },
             onOpenCast = { showCastSheet = true }
@@ -172,6 +233,7 @@ private fun DabbaTvApp(
                     AniTab.HOME -> HomeScreen(
                         catalog = catalog,
                         history = historyList,
+                        watchlistMalIds = watchlistMalIds,
                         onAnimeClick = { viewModel.selectAnime(it) },
                         onHistoryClick = { hist ->
                             viewModel.openAnimeByMalId(hist.malId, hist.title, hist.imageUrl)
@@ -182,6 +244,25 @@ private fun DabbaTvApp(
                         onSaveHero = { hero, status -> viewModel.saveToWatchlist(hero, status) },
                         onOpenCast = { showCastSheet = true },
                         onOpenAi = { currentTab = AniTab.AI },
+                        onOpenOpenStreams = {
+                            val openShowcase = AnimeItem(
+                                malId = 999901,
+                                title = "Open-License Showcase",
+                                imageUrl = catalog.topMovies.firstOrNull()?.imageUrl.orEmpty(),
+                                synopsis = "Open-license & public-domain HD animation demos ready for built-in Media3 ExoPlayer and offline Vault playback.",
+                                type = "Open",
+                                episodes = SAMPLE_ANIME_STREAMS.size,
+                                score = null,
+                                year = 2025,
+                                status = "Available",
+                                rating = "Open",
+                                genres = listOf("Open-License", "Public Domain")
+                            )
+                            viewModel.startPlayback(
+                                openShowcase,
+                                EpisodeItem(1, "Open-License HD Stream 1")
+                            )
+                        },
                         onRefresh = { viewModel.loadCatalog(forceRefresh = true) }
                     )
 
@@ -231,7 +312,12 @@ private fun DabbaTvApp(
                         historyCount = historyList.size,
                         downloadCount = downloadsList.size,
                         isDarkMode = isDarkMode,
+                        alertsEnabled = alertsEnabled,
+                        preferredProviderKeys = preferredProviders,
                         onToggleDarkMode = { viewModel.setDarkMode(it) },
+                        onToggleAlerts = { viewModel.setAlertsEnabled(it) },
+                        onTogglePreferredProvider = { viewModel.togglePreferredProvider(it) },
+                        onCheckEpisodesNow = { viewModel.checkNewEpisodesNow() },
                         onSaveProfile = { name, bio, genres, quality, autoSync ->
                             viewModel.updateProfile(name, bio, genres, quality, autoSync)
                         }

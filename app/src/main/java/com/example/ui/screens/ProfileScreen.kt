@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Sync
@@ -34,6 +40,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -48,12 +55,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.model.FreeProvider
 import com.example.data.model.UserProfile
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassCard
@@ -76,9 +86,21 @@ fun ProfileScreen(
     historyCount: Int,
     downloadCount: Int,
     isDarkMode: Boolean,
+    alertsEnabled: Boolean,
+    preferredProviderKeys: Set<String>,
     onToggleDarkMode: (Boolean) -> Unit,
+    onToggleAlerts: (Boolean) -> Unit,
+    onTogglePreferredProvider: (String) -> Unit,
+    onCheckEpisodesNow: () -> Unit,
     onSaveProfile: (displayName: String, bio: String, genres: List<String>, quality: String, autoSync: Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onToggleAlerts(granted)
+    }
+
     var displayName by remember { mutableStateOf("Anime Fan") }
     var bio by remember { mutableStateOf("Streaming anime in liquid glass.") }
     var selectedQuality by remember { mutableStateOf("1080p HD") }
@@ -227,6 +249,74 @@ fun ProfileScreen(
                             onCheckedChange = { autoEpisodeCheck = it },
                             colors = SwitchDefaults.colors(checkedTrackColor = NeonEmerald)
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = AuroraViolet)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text("New Episode Alerts", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Background WorkManager notifications every 4h",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Switch(
+                            checked = alertsEnabled,
+                            onCheckedChange = { wantsEnabled ->
+                                if (wantsEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        onToggleAlerts(true)
+                                    } else {
+                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    onToggleAlerts(wantsEnabled)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = AuroraViolet),
+                            modifier = Modifier.testTag("episode_alerts_switch")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onCheckEpisodesNow,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("check_episodes_now_button")
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Check New Episodes Now")
+                    }
+
+                    Text("Preferred Free Platforms", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FreeProvider.externalCatalogProviders.forEach { provider ->
+                            val isSel = provider.key in preferredProviderKeys
+                            FilterChip(
+                                selected = isSel,
+                                onClick = { onTogglePreferredProvider(provider.key) },
+                                label = { Text(provider.label) },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ElectricCyan,
+                                    selectedLabelColor = ObsidianVoid
+                                ),
+                                modifier = Modifier.testTag("profile_provider_${provider.key.lowercase()}")
+                            )
+                        }
                     }
                 }
             }

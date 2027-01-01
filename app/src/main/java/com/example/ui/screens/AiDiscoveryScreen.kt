@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -45,12 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.data.model.AiChatMessage
 import com.example.data.model.AiDiscoveryItem
+import com.example.data.model.FreeSourceResolver
 import com.example.ui.components.GlassBadge
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.AuroraViolet
@@ -60,10 +66,11 @@ import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.SolarAmber
 
 private val AI_QUICK_PROMPTS = listOf(
-    "Recommend based on my watch history",
-    "Best emotional anime movies",
-    "Top dark fantasy series like Jujutsu Kaisen",
-    "New trending anime with great animation"
+    "Free action on Muse Asia",
+    "Latest aired episodes today",
+    "Sci-fi movies on Tubi",
+    "Classic anime on RetroCrush",
+    "Top shows on Crunchyroll"
 )
 
 @Composable
@@ -174,12 +181,20 @@ fun AiDiscoveryScreen(
                             strong = true,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = msg.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(16.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                GlassBadge(
+                                    text = msg.sourceLabel,
+                                    accent = if (msg.isFallback) NeonEmerald else AuroraViolet
+                                )
+                                Text(
+                                    text = msg.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
                         }
                         msg.recommendations.forEach { rec ->
                             AiRecommendationCard(
@@ -326,11 +341,17 @@ fun AiDiscoveryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiRecommendationCard(
     item: AiDiscoveryItem,
     onFindAndPlay: () -> Unit
 ) {
+    val context = LocalContext.current
+    val quickLinks = remember(item.title) {
+        FreeSourceResolver.buildQuickProviderLinks(title = item.title, maxCount = 3)
+    }
+
     LiquidGlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp)
@@ -351,8 +372,12 @@ private fun AiRecommendationCard(
                 GlassBadge(text = "★ ${item.ratingEstimate}", accent = SolarAmber)
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlassBadge(text = "${item.mediaType} • ${item.year}", accent = ElectricCyan)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val yearText = if (item.year > 0) " • ${item.year}" else ""
+                GlassBadge(text = "${item.mediaType}$yearText", accent = ElectricCyan)
                 item.genres.take(2).forEach { g ->
                     GlassBadge(text = g, accent = AuroraViolet)
                 }
@@ -364,18 +389,33 @@ private fun AiRecommendationCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = item.streamingInfo,
+                style = MaterialTheme.typography.labelMedium,
+                color = NeonEmerald
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = item.streamingInfo,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NeonEmerald,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+                quickLinks.forEach { (provider, url) ->
+                    OutlinedButton(
+                        onClick = { FreeSourceResolver.openExternalSource(context, url) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.OpenInNew,
+                            contentDescription = "Open ${item.title} on ${provider.label}",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(provider.shortLabel)
+                    }
+                }
                 Button(
                     onClick = onFindAndPlay,
                     shape = CircleShape,

@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -36,10 +37,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import com.example.data.model.AnimeItem
+import com.example.data.model.FreeProvider
+import com.example.data.model.FreeSourceResolver
 import com.example.data.model.UiState
 import com.example.ui.components.LiquidGlassCard
 import com.example.ui.theme.ElectricCyan
@@ -61,6 +66,7 @@ fun SearchScreen(
     onSubmitSearch: (String) -> Unit,
     onAnimeClick: (AnimeItem) -> Unit
 ) {
+    val context = LocalContext.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -74,7 +80,7 @@ fun SearchScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "Search live anime series and movies worldwide",
+                text = "Search live anime & launch free official platforms",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -111,19 +117,46 @@ fun SearchScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val options = listOf(null to "All", "tv" to "Series", "movie" to "Movies")
-                options.forEach { (value, label) ->
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    val options = listOf(null to "All", "tv" to "Series", "movie" to "Movies")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEach { (value, label) ->
+                            FilterChip(
+                                selected = typeFilter == value,
+                                onClick = { onTypeFilterChange(value) },
+                                label = { Text(label) },
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ElectricCyan,
+                                    selectedLabelColor = ObsidianVoid
+                                ),
+                                modifier = Modifier.testTag("search_filter_${label.lowercase()}")
+                            )
+                        }
+                    }
+                }
+                items(FreeProvider.externalCatalogProviders, key = { "sp_${it.key}" }) { provider ->
                     FilterChip(
-                        selected = typeFilter == value,
-                        onClick = { onTypeFilterChange(value) },
-                        label = { Text(label) },
+                        selected = false,
+                        onClick = {
+                            val targetUrl = if (query.trim().length >= 2) {
+                                provider.buildSearchUrl(query.trim())
+                            } else {
+                                provider.homeUrl
+                            }
+                            FreeSourceResolver.openExternalSource(context, targetUrl)
+                        },
+                        label = { Text(provider.shortLabel) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInNew,
+                                contentDescription = "Search on ${provider.label}",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
                         shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ElectricCyan,
-                            selectedLabelColor = ObsidianVoid
-                        ),
-                        modifier = Modifier.testTag("search_filter_${label.lowercase()}")
+                        modifier = Modifier.testTag("search_provider_${provider.key.lowercase()}")
                     )
                 }
             }

@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +59,7 @@ import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
 import com.example.data.model.DownloadRecord
 import com.example.data.model.EpisodeItem
+import com.example.data.model.FreeSourceResolver
 import com.example.data.model.WatchStatus
 import com.example.data.model.WatchlistEntry
 import com.example.ui.components.GlassBadge
@@ -78,13 +80,21 @@ fun AnimeDetailScreen(
     watchlistEntry: WatchlistEntry?,
     downloads: List<DownloadRecord>,
     downloadProgressMap: Map<String, Int>,
+    preferredProviderKeys: Set<String>,
     onBack: () -> Unit,
     onPlayEpisode: (EpisodeItem) -> Unit,
+    onExternalWatch: (EpisodeItem, String) -> Unit,
     onDownloadEpisode: (EpisodeItem) -> Unit,
     onSetWatchStatus: (WatchStatus) -> Unit,
     onOpenCast: () -> Unit
 ) {
     val context = LocalContext.current
+    val resolvedSources = remember(anime, preferredProviderKeys) {
+        FreeSourceResolver.resolveSources(
+            anime = anime,
+            preferredProviderKeys = preferredProviderKeys
+        )
+    }
     BackHandler { onBack() }
 
     LiquidGlassBackground {
@@ -191,38 +201,57 @@ fun AnimeDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val primarySource = resolvedSources.firstOrNull()
                         Button(
                             onClick = {
                                 val firstEp = episodes.firstOrNull() ?: EpisodeItem(1, "Episode 1")
-                                onPlayEpisode(firstEp)
+                                if (primarySource != null) {
+                                    onExternalWatch(firstEp, primarySource.label)
+                                    FreeSourceResolver.openExternalSource(context, primarySource.url)
+                                } else {
+                                    onPlayEpisode(firstEp)
+                                }
                             },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = ObsidianVoid),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(50.dp)
+                                .testTag("detail_watch_free_button")
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = primarySource?.let { "Watch on ${it.label}" } ?: "Watch Now",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val firstEp = episodes.firstOrNull() ?: EpisodeItem(1, "Episode 1")
+                                onPlayEpisode(firstEp)
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .height(50.dp)
                                 .testTag("detail_play_button")
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Stream Now", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Sample")
                         }
-                        if (!anime.trailerUrl.isNullOrBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(anime.trailerUrl))
-                                        )
-                                    }
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.height(50.dp)
-                            ) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Trailer")
-                            }
+                    }
+                    if (!anime.trailerUrl.isNullOrBlank()) {
+                        OutlinedButton(
+                            onClick = { FreeSourceResolver.openExternalSource(context, anime.trailerUrl) },
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Watch Official Trailer")
                         }
                     }
 
@@ -248,15 +277,14 @@ fun AnimeDetailScreen(
                     }
 
                     // Official & Free Streaming Sources
-                    val encodedTitle = Uri.encode(anime.bestTitle)
                     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Official Streaming Sources", style = MaterialTheme.typography.titleMedium)
+                            Text("Free Official Streaming Sources", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Watch full licensed episodes directly on official platforms (free tiers & official YouTube channels where available).",
+                                text = "Direct handoff to licensed free tiers & official YouTube channels. Your preferred platforms appear first.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -264,56 +292,26 @@ fun AnimeDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                anime.streamingLinks.forEach { link ->
+                                resolvedSources.forEach { source ->
                                     OutlinedButton(
                                         onClick = {
-                                            runCatching {
-                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
-                                            }
+                                            val firstEp = episodes.firstOrNull() ?: EpisodeItem(1, "Episode 1")
+                                            onExternalWatch(firstEp, source.label)
+                                            FreeSourceResolver.openExternalSource(context, source.url)
                                         },
-                                        shape = CircleShape
+                                        shape = CircleShape,
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("detail_source_${source.providerKey.lowercase()}")
                                     ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.OpenInNew,
+                                            contentDescription = "Open ${anime.bestTitle} on ${source.label}",
+                                            tint = if (source.isDirectOfficial) NeonEmerald else ElectricCyan,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(link.site)
-                                    }
-                                }
-                                if (anime.streamingLinks.none { it.site.contains("YouTube", ignoreCase = true) }) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse("https://www.youtube.com/results?search_query=$encodedTitle+episode+1+official")
-                                                    )
-                                                )
-                                            }
-                                        },
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Official YouTube")
-                                    }
-                                }
-                                if (anime.streamingLinks.none { it.site.contains("Crunchyroll", ignoreCase = true) }) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(
-                                                        Intent.ACTION_VIEW,
-                                                        Uri.parse("https://www.crunchyroll.com/search?q=$encodedTitle")
-                                                    )
-                                                )
-                                            }
-                                        },
-                                        shape = CircleShape
-                                    ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Crunchyroll")
+                                        Text("${source.label} • ${source.badge}")
                                     }
                                 }
                             }
@@ -411,8 +409,31 @@ fun AnimeDetailScreen(
                                         color = if (completedDl != null) NeonEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                IconButton(
+                                    onClick = {
+                                        val epSources = FreeSourceResolver.resolveSources(
+                                            anime = anime,
+                                            episodeNumber = ep.number,
+                                            preferredProviderKeys = preferredProviderKeys
+                                        )
+                                        val target = epSources.firstOrNull()
+                                        if (target != null) {
+                                            onExternalWatch(ep, target.label)
+                                            FreeSourceResolver.openExternalSource(context, target.url)
+                                        } else {
+                                            onPlayEpisode(ep)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("episode_open_free_${ep.number}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = "Watch episode ${ep.number} free on official source",
+                                        tint = NeonEmerald
+                                    )
+                                }
                                 IconButton(onClick = { onPlayEpisode(ep) }) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play episode ${ep.number}", tint = ElectricCyan)
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play open sample for episode ${ep.number}", tint = ElectricCyan)
                                 }
                                 IconButton(onClick = { onDownloadEpisode(ep) }) {
                                     Icon(

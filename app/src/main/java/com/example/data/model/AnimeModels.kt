@@ -150,7 +150,9 @@ data class AiChatMessage(
     val id: String,
     val isUser: Boolean,
     val text: String,
-    val recommendations: List<AiDiscoveryItem> = emptyList()
+    val recommendations: List<AiDiscoveryItem> = emptyList(),
+    val sourceLabel: String = "Gemini AI",
+    val isFallback: Boolean = false
 )
 
 sealed interface UiState<out T> {

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
@@ -40,18 +41,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
+import com.example.data.model.FreeProvider
+import com.example.data.model.FreeSourceResolver
 import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
@@ -68,14 +73,21 @@ import com.example.ui.viewmodel.CatalogState
 fun HomeScreen(
     catalog: CatalogState,
     history: List<WatchHistoryEntry>,
+    watchlistMalIds: Set<Int>,
     onAnimeClick: (AnimeItem) -> Unit,
     onHistoryClick: (WatchHistoryEntry) -> Unit,
     onWatchNowHero: (AnimeItem) -> Unit,
     onSaveHero: (AnimeItem, WatchStatus) -> Unit,
     onOpenCast: () -> Unit,
     onOpenAi: () -> Unit,
+    onOpenOpenStreams: () -> Unit,
     onRefresh: () -> Unit
 ) {
+    val context = LocalContext.current
+    val prioritizedRecent = remember(catalog.recentEpisodes, watchlistMalIds) {
+        catalog.recentEpisodes.sortedByDescending { it.anime.malId in watchlistMalIds }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -259,8 +271,54 @@ fun HomeScreen(
                 }
             }
 
-            // Just Aired Episodes (Auto-Synced from AniList)
-            if (catalog.recentEpisodes.isNotEmpty()) {
+            // Free Official Platforms Quick Launch
+            item {
+                SectionHeader(title = "Free Official Platforms", subtitle = "Direct legal streams")
+                Spacer(modifier = Modifier.height(10.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(FreeProvider.entries, key = { "prov_${it.key}" }) { provider ->
+                        LiquidGlassCard(
+                            shape = CircleShape,
+                            onClick = {
+                                if (provider == FreeProvider.OPEN_LICENSE) {
+                                    onOpenOpenStreams()
+                                } else {
+                                    FreeSourceResolver.openExternalSource(context, provider.homeUrl)
+                                }
+                            },
+                            modifier = Modifier.testTag("home_provider_${provider.key.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (provider == FreeProvider.OPEN_LICENSE) {
+                                        Icons.Rounded.PlayArrow
+                                    } else {
+                                        Icons.Rounded.OpenInNew
+                                    },
+                                    contentDescription = "Open ${provider.label}",
+                                    tint = if (provider == FreeProvider.OPEN_LICENSE) NeonEmerald else ElectricCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = provider.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Just Aired Episodes (Auto-Synced from AniList, watchlist matches first)
+            if (prioritizedRecent.isNotEmpty()) {
                 item {
                     SectionHeader(title = "Just Aired Episodes", subtitle = "Auto-synced live schedule")
                     Spacer(modifier = Modifier.height(10.dp))
@@ -268,8 +326,12 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        items(catalog.recentEpisodes, key = { "rec_${it.id}" }) { ep ->
-                            RecentEpisodeCard(item = ep, onClick = { onAnimeClick(ep.anime) })
+                        items(prioritizedRecent, key = { "rec_${it.id}" }) { ep ->
+                            RecentEpisodeCard(
+                                item = ep,
+                                isWatchlistMatch = ep.anime.malId in watchlistMalIds,
+                                onClick = { onAnimeClick(ep.anime) }
+                            )
                         }
                     }
                 }
@@ -617,6 +679,7 @@ private fun ContinueWatchingCard(
 @Composable
 private fun RecentEpisodeCard(
     item: RecentEpisodeItem,
+    isWatchlistMatch: Boolean,
     onClick: () -> Unit
 ) {
     val nowSec = System.currentTimeMillis() / 1000L
@@ -629,7 +692,7 @@ private fun RecentEpisodeCard(
 
     LiquidGlassCard(
         modifier = Modifier
-            .width(236.dp)
+            .width(244.dp)
             .testTag("recent_episode_${item.anime.malId}_${item.episode}"),
         onClick = onClick,
         shape = RoundedCornerShape(20.dp)
@@ -649,7 +712,13 @@ private fun RecentEpisodeCard(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                GlassBadge(text = "EP ${item.episode} • $timeLabel", accent = NeonEmerald)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GlassBadge(text = "EP ${item.episode} • $timeLabel", accent = NeonEmerald)
+                }
+                if (isWatchlistMatch) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    GlassBadge(text = "WATCHLIST", accent = SolarAmber)
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = item.anime.bestTitle,
