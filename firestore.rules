@@ -1,0 +1,181 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize &&
+        (listVal.size() == 0 || listVal[0] is string);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+        (!('favoriteGenres' in data) || isValidStringList(data.favoriteGenres, 10)) &&
+        data.preferredQuality is string &&
+        data.preferredQuality in ['4K HDR', '1080p HD', '720p Data Saver'] &&
+        data.autoEpisodeCheck is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchlistEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.malId is int && data.malId > 0 && data.malId <= 10000000 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.mediaType is string && data.mediaType.size() <= 40 &&
+        data.status is string &&
+        data.status in ['WATCHING', 'PLAN_TO_WATCH', 'COMPLETED', 'FAVORITE'] &&
+        data.score is number && data.score >= 0 && data.score <= 10 &&
+        data.episodesTotal is int && data.episodesTotal >= 0 && data.episodesTotal <= 5000 &&
+        data.episodesWatched is int && data.episodesWatched >= 0 && data.episodesWatched <= 5000 &&
+        isValidStringList(data.genres, 12) &&
+        data.airingStatus is string && data.airingStatus.size() <= 60 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWatchHistoryEntry(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.malId is int && data.malId > 0 && data.malId <= 10000000 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 5000 &&
+        data.episodeTitle is string && data.episodeTitle.size() <= 200 &&
+        data.positionSeconds is int && data.positionSeconds >= 0 && data.positionSeconds <= 86400 &&
+        data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 86400 &&
+        isValidStringList(data.genres, 12) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDownloadRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.malId is int && data.malId > 0 && data.malId <= 10000000 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 5000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 500 &&
+        data.quality is string &&
+        data.quality in ['1080p HD', '720p', '480p'] &&
+        data.localFilePath is string && data.localFilePath.size() >= 1 && data.localFilePath.size() <= 500 &&
+        data.fileSizeBytes is int && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 10737418240 &&
+        data.downloadState is string &&
+        data.downloadState in ['DOWNLOADING', 'COMPLETED', 'FAILED'] &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll(['userId', 'displayName', 'preferredQuality', 'autoEpisodeCheck', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'bio', 'favoriteGenres', 'preferredQuality', 'autoEpisodeCheck', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'bio', 'favoriteGenres', 'preferredQuality', 'autoEpisodeCheck', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /watchlist/{animeId} {
+        allow get: if isOwner(userId) && isValidId(animeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(animeId) &&
+          incoming().keys().hasAll(['userId', 'malId', 'title', 'imageUrl', 'mediaType', 'status', 'score', 'episodesTotal', 'episodesWatched', 'genres', 'airingStatus', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'malId', 'title', 'imageUrl', 'mediaType', 'status', 'score', 'episodesTotal', 'episodesWatched', 'genres', 'airingStatus', 'createdAt', 'updatedAt']) &&
+          isValidWatchlistEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(animeId) &&
+          isValidWatchlistEntry(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().malId == existing().malId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'imageUrl', 'mediaType', 'status', 'score', 'episodesTotal', 'episodesWatched', 'genres', 'airingStatus', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(animeId);
+      }
+
+      match /history/{animeId} {
+        allow get: if isOwner(userId) && isValidId(animeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(animeId) &&
+          incoming().keys().hasAll(['userId', 'malId', 'title', 'imageUrl', 'episodeNumber', 'episodeTitle', 'positionSeconds', 'durationSeconds', 'genres', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'malId', 'title', 'imageUrl', 'episodeNumber', 'episodeTitle', 'positionSeconds', 'durationSeconds', 'genres', 'createdAt', 'updatedAt']) &&
+          isValidWatchHistoryEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(animeId) &&
+          isValidWatchHistoryEntry(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().malId == existing().malId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'imageUrl', 'episodeNumber', 'episodeTitle', 'positionSeconds', 'durationSeconds', 'genres', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(animeId);
+      }
+
+      match /downloads/{downloadId} {
+        allow get: if isOwner(userId) && isValidId(downloadId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(downloadId) &&
+          incoming().keys().hasAll(['userId', 'malId', 'title', 'episodeNumber', 'imageUrl', 'quality', 'localFilePath', 'fileSizeBytes', 'downloadState', 'progressPercent', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'malId', 'title', 'episodeNumber', 'imageUrl', 'quality', 'localFilePath', 'fileSizeBytes', 'downloadState', 'progressPercent', 'createdAt', 'updatedAt']) &&
+          isValidDownloadRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(downloadId) &&
+          isValidDownloadRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().malId == existing().malId &&
+          incoming().episodeNumber == existing().episodeNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'imageUrl', 'quality', 'localFilePath', 'fileSizeBytes', 'downloadState', 'progressPercent', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(downloadId);
+      }
+    }
+  }
+}

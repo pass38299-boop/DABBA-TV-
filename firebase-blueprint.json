@@ -1,0 +1,100 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, playback preferences, and favorite anime genres.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Private email address visible only to owner." },
+        "photoUrl": { "type": "string", "description": "Optional profile avatar URL." },
+        "bio": { "type": "string", "description": "Optional short viewer bio." },
+        "favoriteGenres": { "type": "array", "description": "Up to 10 preferred anime genres." },
+        "preferredQuality": { "type": "string", "enum": ["4K HDR", "1080p HD", "720p Data Saver"] },
+        "autoEpisodeCheck": { "type": "boolean", "description": "Automatically check for new episodes on app open." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "preferredQuality", "autoEpisodeCheck", "createdAt", "updatedAt"]
+    },
+    "WatchlistEntry": {
+      "title": "WatchlistEntry",
+      "description": "Saved anime series or movie tracked in the user's cloud watchlist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "malId": { "type": "integer", "description": "MyAnimeList ID." },
+        "title": { "type": "string", "description": "Anime title." },
+        "imageUrl": { "type": "string", "description": "Poster artwork URL." },
+        "mediaType": { "type": "string", "description": "TV, Movie, OVA, Special, etc." },
+        "status": { "type": "string", "enum": ["WATCHING", "PLAN_TO_WATCH", "COMPLETED", "FAVORITE"] },
+        "score": { "type": "number", "description": "Rating score between 0 and 10." },
+        "episodesTotal": { "type": "integer", "description": "Total episode count if known." },
+        "episodesWatched": { "type": "integer", "description": "Episodes watched by user." },
+        "genres": { "type": "array", "description": "Genre tags (max 12)." },
+        "airingStatus": { "type": "string", "description": "Current airing status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "malId", "title", "imageUrl", "mediaType", "status", "score", "episodesTotal", "episodesWatched", "genres", "airingStatus", "createdAt", "updatedAt"]
+    },
+    "WatchHistoryEntry": {
+      "title": "WatchHistoryEntry",
+      "description": "Recently streamed anime episode and resume position used for AI recommendations.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "malId": { "type": "integer", "description": "MyAnimeList ID." },
+        "title": { "type": "string", "description": "Anime title." },
+        "imageUrl": { "type": "string", "description": "Poster artwork URL." },
+        "episodeNumber": { "type": "integer", "description": "Episode number streamed." },
+        "episodeTitle": { "type": "string", "description": "Optional episode title." },
+        "positionSeconds": { "type": "integer", "description": "Last playback position in seconds." },
+        "durationSeconds": { "type": "integer", "description": "Total playback duration in seconds." },
+        "genres": { "type": "array", "description": "Genre tags (max 12)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "malId", "title", "imageUrl", "episodeNumber", "episodeTitle", "positionSeconds", "durationSeconds", "genres", "createdAt", "updatedAt"]
+    },
+    "DownloadRecord": {
+      "title": "DownloadRecord",
+      "description": "Offline episode download metadata synced for the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "malId": { "type": "integer", "description": "MyAnimeList ID." },
+        "title": { "type": "string", "description": "Anime title." },
+        "episodeNumber": { "type": "integer", "description": "Episode number downloaded." },
+        "imageUrl": { "type": "string", "description": "Poster artwork URL." },
+        "quality": { "type": "string", "enum": ["1080p HD", "720p", "480p"] },
+        "localFilePath": { "type": "string", "description": "App-private file path on device." },
+        "fileSizeBytes": { "type": "integer", "description": "Download size in bytes." },
+        "downloadState": { "type": "string", "enum": ["DOWNLOADING", "COMPLETED", "FAILED"] },
+        "progressPercent": { "type": "integer", "description": "0 to 100 download progress." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "malId", "title", "episodeNumber", "imageUrl", "quality", "localFilePath", "fileSizeBytes", "downloadState", "progressPercent", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and streaming preferences."
+    },
+    "/users/{userId}/watchlist/{animeId}": {
+      "schema": { "$ref": "#/entities/WatchlistEntry" },
+      "description": "User's personal anime watchlist."
+    },
+    "/users/{userId}/history/{animeId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "User's watch history powering resume playback and AI recommendations."
+    },
+    "/users/{userId}/downloads/{downloadId}": {
+      "schema": { "$ref": "#/entities/DownloadRecord" },
+      "description": "User's offline download records."
+    }
+  }
+}
