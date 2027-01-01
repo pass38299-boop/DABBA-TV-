@@ -202,6 +202,12 @@ private fun DabbaTvApp(
                         errorMessage = aiError,
                         onSendPrompt = { viewModel.sendAiPrompt(it) },
                         onFindAnimeTitle = { viewModel.openAnimeByTitle(it) },
+                        onSearchLiveCatalog = {
+                            val q = viewModel.getLastAiQuery().ifBlank { "action" }
+                            viewModel.clearAiError()
+                            currentTab = AniTab.SEARCH
+                            viewModel.submitSearchNow(q)
+                        },
                         onDismissError = { viewModel.clearAiError() }
                     )
 

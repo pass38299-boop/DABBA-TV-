@@ -173,7 +173,21 @@ class AiDiscoveryRepository {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI discovery failed", e)
-            Result.failure(e)
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = when {
+                raw.contains("App Check", ignoreCase = true) ||
+                    raw.contains("403") ||
+                    raw.contains("PERMISSION_DENIED", ignoreCase = true) ->
+                    "Cloud Gemini AI requires Firebase App Check verification on this APK build. Use 'Search Live Catalog' below to discover anime right away."
+                raw.contains("API key", ignoreCase = true) ||
+                    raw.contains("PROJECT", ignoreCase = true) ||
+                    raw.contains("placeholder", ignoreCase = true) ||
+                    raw.contains("401") ||
+                    raw.contains("400") ->
+                    "Cloud Gemini AI is not linked to a live Firebase config in this APK. Add GOOGLE_SERVICES_JSON in GitHub Secrets and rebuild, or tap 'Search Live Catalog'."
+                else -> raw.ifBlank { "DABBA TV AI could not reach the server. Please try again." }
+            }
+            Result.failure(Exception(friendly, e))
         }
     }
 

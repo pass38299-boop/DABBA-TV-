@@ -10,6 +10,7 @@ import com.example.data.model.AiChatMessage
 import com.example.data.model.AnimeItem
 import com.example.data.model.DownloadRecord
 import com.example.data.model.EpisodeItem
+import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.SAMPLE_ANIME_STREAMS
 import com.example.data.model.UiState
 import com.example.data.model.UserProfile
@@ -35,6 +36,7 @@ import java.io.File
 import java.util.UUID
 
 data class CatalogState(
+    val recentEpisodes: List<RecentEpisodeItem> = emptyList(),
     val airingNow: List<AnimeItem> = emptyList(),
     val topSeries: List<AnimeItem> = emptyList(),
     val topMovies: List<AnimeItem> = emptyList(),
@@ -144,41 +146,53 @@ class AniGlassViewModel(
 
     private var searchJob: Job? = null
 
+    private var lastAiQueryText: String = ""
+
     init {
         loadCatalog()
+        startAutoEpisodeSync()
         refreshStorageUsage()
     }
+
+    private fun startAutoEpisodeSync() {
+        viewModelScope.launch {
+            while (true) {
+                delay(15L * 60L * 1000L)
+                loadCatalog(forceRefresh = true)
+            }
+        }
+    }
+
+    fun getLastAiQuery(): String = lastAiQueryText
 
     fun loadCatalog(forceRefresh: Boolean = false) {
         viewModelScope.launch {
             _catalogState.value = _catalogState.value.copy(isLoading = true, errorMessage = null)
-            val airingRes = catalogRepo.getAiringNow(forceRefresh)
-            val seriesRes = catalogRepo.getTopSeries(forceRefresh)
-            val moviesRes = catalogRepo.getTopMovies(forceRefresh)
-
-            val airing = airingRes.getOrDefault(emptyList())
-            val series = seriesRes.getOrDefault(emptyList())
-            val movies = moviesRes.getOrDefault(emptyList())
-
-            val anyError = if (airing.isEmpty() && series.isEmpty() && movies.isEmpty()) {
-                airingRes.exceptionOrNull()?.localizedMessage
-                    ?: seriesRes.exceptionOrNull()?.localizedMessage
-                    ?: "Unable to reach anime catalog right now. Check connection and retry."
-            } else null
-
-            val banner = if (airing.isNotEmpty()) {
-                preferences.setLastEpisodeSyncMs(System.currentTimeMillis())
-                "Auto-Sync Active: ${airing.size} currently airing series checked"
-            } else null
-
-            _catalogState.value = CatalogState(
-                airingNow = airing,
-                topSeries = series,
-                topMovies = movies,
-                isLoading = false,
-                errorMessage = anyError,
-                newEpisodeBanner = banner
-            )
+            catalogRepo.loadHomeBundle(forceRefresh)
+                .onSuccess { bundle ->
+                    val countLabel = if (bundle.recentEpisodes.isNotEmpty()) {
+                        "Auto-Sync Active: ${bundle.recentEpisodes.size} newly aired episodes synced"
+                    } else {
+                        "Auto-Sync Active: ${bundle.airingNow.size} airing series loaded"
+                    }
+                    preferences.setLastEpisodeSyncMs(System.currentTimeMillis())
+                    _catalogState.value = CatalogState(
+                        recentEpisodes = bundle.recentEpisodes,
+                        airingNow = bundle.airingNow,
+                        topSeries = bundle.topSeries,
+                        topMovies = bundle.topMovies,
+                        isLoading = false,
+                        errorMessage = null,
+                        newEpisodeBanner = countLabel
+                    )
+                }
+                .onFailure { err ->
+                    _catalogState.value = _catalogState.value.copy(
+                        isLoading = false,
+                        errorMessage = err.localizedMessage
+                            ?: "Unable to reach anime catalog right now. Check connection and retry."
+                    )
+                }
         }
     }
 
@@ -491,6 +505,7 @@ class AniGlassViewModel(
     fun sendAiPrompt(query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank() || _aiLoading.value) return
+        lastAiQueryText = trimmed
 
         val userMsg = AiChatMessage(
             id = UUID.randomUUID().toString(),

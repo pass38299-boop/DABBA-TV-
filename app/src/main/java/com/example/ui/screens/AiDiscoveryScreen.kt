@@ -73,6 +73,7 @@ fun AiDiscoveryScreen(
     errorMessage: String?,
     onSendPrompt: (String) -> Unit,
     onFindAnimeTitle: (String) -> Unit,
+    onSearchLiveCatalog: () -> Unit,
     onDismissError: () -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
@@ -230,19 +231,28 @@ fun AiDiscoveryScreen(
                             )
                             .padding(14.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = errorMessage,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.weight(1f)
+                                color = MaterialTheme.colorScheme.error
                             )
-                            Button(onClick = onDismissError) {
-                                Text("OK")
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = onSearchLiveCatalog,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ElectricCyan,
+                                        contentColor = ObsidianVoid
+                                    )
+                                ) {
+                                    Text("Search Live Catalog")
+                                }
+                                Button(onClick = onDismissError) {
+                                    Text("OK")
+                                }
                             }
                         }
                     }

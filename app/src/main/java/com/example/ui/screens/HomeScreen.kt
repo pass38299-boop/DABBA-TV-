@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AnimeItem
+import com.example.data.model.RecentEpisodeItem
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.model.WatchStatus
 import com.example.ui.components.GlassBadge
@@ -185,7 +186,12 @@ fun HomeScreen(
             }
         }
 
-        if (catalog.isLoading && catalog.airingNow.isEmpty() && catalog.topSeries.isEmpty()) {
+        val hasAnyAnime = catalog.recentEpisodes.isNotEmpty() ||
+            catalog.airingNow.isNotEmpty() ||
+            catalog.topSeries.isNotEmpty() ||
+            catalog.topMovies.isNotEmpty()
+
+        if (catalog.isLoading && !hasAnyAnime) {
             item {
                 Box(
                     modifier = Modifier
@@ -204,7 +210,7 @@ fun HomeScreen(
                     }
                 }
             }
-        } else if (catalog.errorMessage != null && catalog.airingNow.isEmpty()) {
+        } else if (catalog.errorMessage != null && !hasAnyAnime) {
             item {
                 LiquidGlassCard(
                     modifier = Modifier
@@ -238,7 +244,10 @@ fun HomeScreen(
             }
         } else {
             // Featured Hero Banner
-            val hero = catalog.airingNow.firstOrNull() ?: catalog.topSeries.firstOrNull()
+            val hero = catalog.airingNow.firstOrNull()
+                ?: catalog.recentEpisodes.firstOrNull()?.anime
+                ?: catalog.topSeries.firstOrNull()
+                ?: catalog.topMovies.firstOrNull()
             if (hero != null) {
                 item {
                     HeroBannerCard(
@@ -250,10 +259,26 @@ fun HomeScreen(
                 }
             }
 
-            // Continue Watching from Firestore History
+            // Just Aired Episodes (Auto-Synced from AniList)
+            if (catalog.recentEpisodes.isNotEmpty()) {
+                item {
+                    SectionHeader(title = "Just Aired Episodes", subtitle = "Auto-synced live schedule")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(catalog.recentEpisodes, key = { "rec_${it.id}" }) { ep ->
+                            RecentEpisodeCard(item = ep, onClick = { onAnimeClick(ep.anime) })
+                        }
+                    }
+                }
+            }
+
+            // Continue Watching from Local History
             if (history.isNotEmpty()) {
                 item {
-                    SectionHeader(title = "Continue Watching", subtitle = "Synced with cloud")
+                    SectionHeader(title = "Continue Watching", subtitle = "Saved on device")
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -588,3 +613,63 @@ private fun ContinueWatchingCard(
         }
     }
 }
+
+@Composable
+private fun RecentEpisodeCard(
+    item: RecentEpisodeItem,
+    onClick: () -> Unit
+) {
+    val nowSec = System.currentTimeMillis() / 1000L
+    val diffMinutes = ((nowSec - item.airingAtSeconds) / 60L).coerceAtLeast(1L)
+    val timeLabel = when {
+        diffMinutes < 60L -> "${diffMinutes}m ago"
+        diffMinutes < 1440L -> "${diffMinutes / 60L}h ago"
+        else -> "${diffMinutes / 1440L}d ago"
+    }
+
+    LiquidGlassCard(
+        modifier = Modifier
+            .width(236.dp)
+            .testTag("recent_episode_${item.anime.malId}_${item.episode}"),
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = item.anime.imageUrl,
+                contentDescription = item.anime.bestTitle,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(78.dp)
+                    .clip(RoundedCornerShape(12.dp))
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                GlassBadge(text = "EP ${item.episode} • $timeLabel", accent = NeonEmerald)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = item.anime.bestTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.anime.streamingLinks.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = item.anime.streamingLinks.first().site,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

@@ -84,6 +84,18 @@ data class DownloadRecord(
 
 // ---------------- CATALOG & UI DOMAIN MODELS ----------------
 
+data class StreamingLink(
+    val site: String,
+    val url: String
+)
+
+data class RecentEpisodeItem(
+    val id: String,
+    val episode: Int,
+    val airingAtSeconds: Long,
+    val anime: AnimeItem
+)
+
 data class AnimeItem(
     val malId: Int,
     val title: String,
@@ -101,7 +113,8 @@ data class AnimeItem(
     val studio: String? = null,
     val trailerUrl: String? = null,
     val officialUrl: String? = null,
-    val durationText: String? = null
+    val durationText: String? = null,
+    val streamingLinks: List<StreamingLink> = emptyList()
 ) {
     val bestTitle: String get() = titleEnglish?.takeIf { it.isNotBlank() } ?: title
     val displayScore: String get() = score?.let { String.format("%.1f", it) } ?: "N/A"

@@ -247,6 +247,79 @@ fun AnimeDetailScreen(
                         }
                     }
 
+                    // Official & Free Streaming Sources
+                    val encodedTitle = Uri.encode(anime.bestTitle)
+                    LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Official Streaming Sources", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Watch full licensed episodes directly on official platforms (free tiers & official YouTube channels where available).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                anime.streamingLinks.forEach { link ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link.url)))
+                                            }
+                                        },
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(link.site)
+                                    }
+                                }
+                                if (anime.streamingLinks.none { it.site.contains("YouTube", ignoreCase = true) }) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse("https://www.youtube.com/results?search_query=$encodedTitle+episode+1+official")
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Official YouTube")
+                                    }
+                                }
+                                if (anime.streamingLinks.none { it.site.contains("Crunchyroll", ignoreCase = true) }) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(
+                                                        Intent.ACTION_VIEW,
+                                                        Uri.parse("https://www.crunchyroll.com/search?q=$encodedTitle")
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        shape = CircleShape
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Crunchyroll")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Synopsis
                     LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(16.dp)) {
